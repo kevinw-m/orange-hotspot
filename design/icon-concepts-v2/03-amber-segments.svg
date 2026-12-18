@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx=".37" cy=".25" r=".9">
+      <stop stop-color="#FFEAAB"/>
+      <stop offset=".6" stop-color="#FFC455"/>
+      <stop offset="1" stop-color="#F57D20"/>
+    </radialGradient>
+    <linearGradient id="petal1" x1="182" y1="125" x2="322" y2="292" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFE36D"/><stop offset="1" stop-color="#FF9C25"/>
+    </linearGradient>
+    <linearGradient id="petal2" x1="329" y1="145" x2="333" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFB02D"/><stop offset="1" stop-color="#F05B18"/>
+    </linearGradient>
+    <linearGradient id="petal3" x1="368" y1="274" x2="256" y2="410" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FF8C21"/><stop offset="1" stop-color="#D93B19"/>
+    </linearGradient>
+    <filter id="s" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="13" stdDeviation="13" flood-color="#853000" flood-opacity=".33"/>
+    </filter>
+  </defs>
+  <circle cx="256" cy="256" r="236" fill="#241712" filter="url(#s)"/>
+  <circle cx="256" cy="256" r="226" fill="none" stroke="#FFB85B" stroke-opacity=".32" stroke-width="8"/>
+  <g fill="none" stroke="#FFE4A0" stroke-width="18" stroke-linecap="round">
+    <path d="M204 113 C186 88 218 78 202 51"/>
+    <path d="M256 103 C238 78 270 68 254 41"/>
+    <path d="M308 113 C290 88 322 78 306 51"/>
+  </g>
+  <g stroke="#291712" stroke-width="13" stroke-linejoin="round">
+    <path d="M238 262 C201 205 174 147 182 104 C226 120 282 172 273 260Z" fill="url(#petal1)"/>
+    <path d="M273 251 C301 190 351 151 395 147 C399 193 370 252 280 276Z" fill="url(#petal2)"/>
+    <path d="M283 281 C350 286 406 326 427 364 C383 383 319 373 262 306Z" fill="url(#petal3)"/>
+    <path d="M256 299 C288 368 272 427 241 456 C203 421 190 354 228 285Z" fill="#F05B18"/>
+    <path d="M230 282 C166 312 107 309 66 281 C99 246 163 235 242 255Z" fill="#FF9A24"/>
+    <path d="M229 252 C173 199 158 143 172 97 C213 124 245 182 247 247Z" fill="#FFC341"/>
+  </g>
+  <circle cx="256" cy="272" r="55" fill="#FFF3B5"/>
+  <circle cx="256" cy="272" r="37" fill="none" stroke="#F16518" stroke-opacity=".55" stroke-width="10"/>
+  <circle cx="256" cy="272" r="18" fill="#E84917"/>
+  <path d="M325 121 C352 92 397 88 430 108 C400 141 358 148 325 121Z" fill="#3EA565"/>
+</svg>

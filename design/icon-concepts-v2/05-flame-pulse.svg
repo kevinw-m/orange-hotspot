@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="67" y1="48" x2="443" y2="465" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFF4D9"/>
+      <stop offset="1" stop-color="#FFD18A"/>
+    </linearGradient>
+    <linearGradient id="flame" x1="258" y1="59" x2="258" y2="438" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFCA31"/>
+      <stop offset=".44" stop-color="#FF7B1C"/>
+      <stop offset="1" stop-color="#DC3719"/>
+    </linearGradient>
+    <radialGradient id="core" cx=".5" cy=".5" r=".5">
+      <stop stop-color="#FFFCE2"/>
+      <stop offset=".55" stop-color="#FFF0A4"/>
+      <stop offset="1" stop-color="#FFBD3E"/>
+    </radialGradient>
+    <filter id="s" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="13" stdDeviation="13" flood-color="#803000" flood-opacity=".31"/>
+    </filter>
+  </defs>
+  <circle cx="256" cy="256" r="236" fill="url(#bg)" filter="url(#s)"/>
+  <circle cx="256" cy="256" r="226" fill="none" stroke="#FFFFFF" stroke-opacity=".64" stroke-width="8"/>
+  <path d="M260 63 C242 107 218 140 190 176 C149 230 126 276 129 324 C133 393 188 440 257 440 C328 440 384 391 385 321 C386 263 352 217 317 172 C301 151 287 108 279 81 C272 107 267 126 257 149 C249 119 251 89 260 63Z" fill="url(#flame)" filter="url(#s)"/>
+  <path d="M294 139 C326 96 383 84 428 106 C395 146 346 160 294 139Z" fill="#3D9F62"/>
+  <path d="M311 132 C342 113 377 105 405 106" fill="none" stroke="#A7E4B1" stroke-width="8" stroke-linecap="round" opacity=".82"/>
+  <circle cx="256" cy="322" r="92" fill="none" stroke="#FFFBE5" stroke-opacity=".96" stroke-width="22"/>
+  <circle cx="256" cy="322" r="52" fill="url(#core)" stroke="#FFFBE5" stroke-width="14"/>
+  <circle cx="256" cy="322" r="17" fill="#E94917"/>
+  <g stroke="#FFF6C5" stroke-width="12" stroke-linecap="round" opacity=".8">
+    <path d="M159 367 L178 357"/><path d="M353 367 L334 357"/>
+    <path d="M144 310 L165 313"/><path d="M368 310 L347 313"/>
+  </g>
+</svg>

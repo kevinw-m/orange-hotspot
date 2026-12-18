@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx=".35" cy=".25" r=".9">
+      <stop stop-color="#FF9E2C"/>
+      <stop offset=".58" stop-color="#F05A18"/>
+      <stop offset="1" stop-color="#B92A13"/>
+    </radialGradient>
+    <radialGradient id="pulp" cx=".42" cy=".36" r=".7">
+      <stop stop-color="#FFD46B"/>
+      <stop offset=".68" stop-color="#FFA52E"/>
+      <stop offset="1" stop-color="#F36A18"/>
+    </radialGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="12" stdDeviation="12" flood-color="#6F180A" flood-opacity=".34"/>
+    </filter>
+  </defs>
+  <circle cx="256" cy="256" r="236" fill="url(#bg)" filter="url(#shadow)"/>
+  <circle cx="256" cy="256" r="236" fill="none" stroke="#FFD58A" stroke-opacity=".35" stroke-width="8"/>
+  <circle cx="256" cy="256" r="190" fill="url(#pulp)" stroke="#FFE0A1" stroke-width="20"/>
+  <g stroke="#FFF0C4" stroke-width="13" stroke-linecap="round" opacity=".82">
+    <path d="M256 256 L256 68"/>
+    <path d="M256 256 L389 123"/>
+    <path d="M256 256 L444 256"/>
+    <path d="M256 256 L389 389"/>
+    <path d="M256 256 L256 444"/>
+    <path d="M256 256 L123 389"/>
+    <path d="M256 256 L68 256"/>
+    <path d="M256 256 L123 123"/>
+  </g>
+  <g fill="none" stroke="#FFFDF6" stroke-linecap="round">
+    <path d="M139 286 A148 148 0 0 1 373 286" stroke-width="32"/>
+    <path d="M194 335 A80 80 0 0 1 318 335" stroke-width="32"/>
+  </g>
+  <circle cx="256" cy="367" r="27" fill="#FFFDF6"/>
+  <path d="M289 84 C316 54 364 48 398 68 C369 94 327 102 289 84Z" fill="#3E9E61"/>
+  <path d="M300 78 C329 68 356 64 383 68" fill="none" stroke="#9BE0AC" stroke-width="7" stroke-linecap="round" opacity=".75"/>
+</svg>

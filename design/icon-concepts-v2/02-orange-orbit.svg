@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="82" y1="50" x2="430" y2="462" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#194A58"/>
+      <stop offset=".55" stop-color="#0D2F3B"/>
+      <stop offset="1" stop-color="#061B24"/>
+    </linearGradient>
+    <radialGradient id="fruit" cx=".35" cy=".25" r=".86">
+      <stop stop-color="#FFE06A"/>
+      <stop offset=".36" stop-color="#FFB43A"/>
+      <stop offset=".74" stop-color="#FF8B24"/>
+      <stop offset="1" stop-color="#EF671E"/>
+    </radialGradient>
+    <radialGradient id="core" cx=".5" cy=".5" r=".5">
+      <stop stop-color="#FFFDE2"/>
+      <stop offset=".58" stop-color="#FFF0A1"/>
+      <stop offset="1" stop-color="#FFB83D" stop-opacity=".15"/>
+    </radialGradient>
+    <linearGradient id="leaf" x1="275" y1="144" x2="371" y2="122" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#35A06A"/>
+      <stop offset="1" stop-color="#6ED18B"/>
+    </linearGradient>
+    <filter id="s" x="-30%" y="-30%" width="160%" height="170%">
+      <feDropShadow dx="0" dy="13" stdDeviation="13" flood-color="#010A0D" flood-opacity=".55"/>
+    </filter>
+  </defs>
+
+  <circle cx="256" cy="256" r="236" fill="url(#bg)" filter="url(#s)"/>
+  <circle cx="256" cy="256" r="224" fill="none" stroke="#8CD8DD" stroke-opacity=".2" stroke-width="8"/>
+
+  <g fill="none" stroke-linecap="round">
+    <ellipse cx="256" cy="294" rx="199" ry="70" transform="rotate(-19 256 294)"
+             stroke="#FFD980" stroke-opacity=".7" stroke-width="14"/>
+    <ellipse cx="256" cy="294" rx="193" ry="61" transform="rotate(34 256 294)"
+             stroke="#55C6D1" stroke-opacity=".62" stroke-width="11"/>
+  </g>
+  <circle cx="91" cy="356" r="15" fill="#FFD980"/>
+  <circle cx="406" cy="211" r="14" fill="#66D2DB"/>
+  <circle cx="415" cy="340" r="11" fill="#FFB347"/>
+
+  <circle cx="256" cy="302" r="132" fill="url(#fruit)" filter="url(#s)"/>
+  <circle cx="256" cy="302" r="124" fill="none" stroke="#FFF0BD" stroke-opacity=".26" stroke-width="8"/>
+  <path d="M165 247 C188 201 232 178 278 184" fill="none" stroke="#FFF6C8" stroke-opacity=".27" stroke-width="15" stroke-linecap="round"/>
+
+  <g fill="#FFE29A" opacity=".58">
+    <circle cx="166" cy="284" r="5"/><circle cx="183" cy="363" r="4"/><circle cx="218" cy="402" r="4"/>
+    <circle cx="332" cy="225" r="5"/><circle cx="358" cy="293" r="4"/><circle cx="331" cy="386" r="5"/>
+    <circle cx="268" cy="413" r="4"/><circle cx="198" cy="325" r="3.5"/><circle cx="302" cy="207" r="3.5"/>
+  </g>
+
+  <path d="M256 177 C255 164 257 153 266 143" fill="none" stroke="#704019" stroke-width="12" stroke-linecap="round"/>
+  <path d="M267 151 C295 116 347 108 382 128 C352 164 307 174 267 151Z" fill="url(#leaf)" stroke="#1B6F4B" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M282 148 C310 134 340 126 367 128" fill="none" stroke="#C4F1C9" stroke-opacity=".82" stroke-width="7" stroke-linecap="round"/>
+
+  <circle cx="256" cy="314" r="27" fill="url(#core)" opacity=".62"/>
+  <circle cx="256" cy="314" r="11" fill="#FFF3B6" opacity=".9"/>
+  <circle cx="252" cy="310" r="4" fill="#FFFFFF" opacity=".72"/>
+</svg>

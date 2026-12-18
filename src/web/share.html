@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <title>热橙互传</title>
+  <style>
+    :root {
+      --orange: #ef741b;
+      --orange-dark: #c95308;
+      --ink: #302720;
+      --muted: #81756b;
+      --paper: #f7f3ed;
+      --line: #eadfd3;
+      --white: #fffdf9;
+      --green: #16805a;
+      --red: #bd3d2a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 90% 0%, #ffd6ae 0, transparent 34rem),
+        var(--paper);
+      font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    }
+    main { width: min(720px, 100%); margin: 0 auto; padding: 28px 18px 56px; }
+    header { display: flex; align-items: center; gap: 14px; margin: 8px 2px 24px; }
+    .mark {
+      width: 48px; height: 48px; border-radius: 15px; display: grid; place-items: center;
+      color: white; background: linear-gradient(145deg, #ff993f, #e55d08);
+      box-shadow: 0 10px 24px #e66a1e42; font-size: 25px; font-weight: 800;
+    }
+    h1 { margin: 0; font-size: 23px; letter-spacing: .02em; }
+    header p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+    .card {
+      background: #ffffffd9; border: 1px solid #eadfd3cc; border-radius: 22px;
+      padding: 20px; box-shadow: 0 16px 44px #65401a0c; backdrop-filter: blur(12px);
+    }
+    .upload {
+      border: 2px dashed #ef9a5d; background: #fff8f1; text-align: center;
+      padding: 30px 16px; border-radius: 17px; transition: .18s border-color, .18s background;
+    }
+    .upload.drag { border-color: var(--orange-dark); background: #ffeedf; }
+    .upload strong { display: block; font-size: 18px; margin-bottom: 7px; }
+    .upload span { display: block; color: var(--muted); font-size: 13px; margin-bottom: 18px; }
+    button, .pick {
+      appearance: none; border: 0; cursor: pointer; font: inherit; font-weight: 700;
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    }
+    .pick, button.primary {
+      min-height: 46px; padding: 0 22px; border-radius: 13px; color: white;
+      background: linear-gradient(135deg, #fa8a32, #df5b08); box-shadow: 0 9px 20px #e56b2050;
+    }
+    input[type=file] { position: absolute; opacity: 0; width: 1px; height: 1px; }
+    .status { min-height: 24px; margin: 14px 4px 0; font-size: 14px; color: var(--muted); }
+    .status.ok { color: var(--green); }
+    .status.error { color: var(--red); }
+    .progress { height: 7px; background: #f0e6dc; border-radius: 99px; overflow: hidden; margin-top: 12px; display: none; }
+    .progress i { display: block; height: 100%; width: 0; background: var(--orange); transition: width .15s; }
+    .section-title { display: flex; align-items: space-between; justify-content: space-between; margin: 28px 3px 12px; }
+    .section-title h2 { margin: 0; font-size: 17px; }
+    .section-title button { color: var(--orange-dark); background: none; padding: 6px 0 6px 12px; }
+    .files { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+    .file {
+      display: flex; align-items: center; gap: 13px; padding: 13px 14px;
+      border: 1px solid var(--line); background: var(--white); border-radius: 15px;
+    }
+    .file-icon {
+      flex: 0 0 41px; height: 41px; border-radius: 12px; display: grid; place-items: center;
+      background: #ffead8; color: var(--orange-dark); font-weight: 800; font-size: 12px;
+    }
+    .file-body { flex: 1; min-width: 0; }
+    .file-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; font-weight: 700; }
+    .file-meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
+    .download {
+      flex: 0 0 auto; text-decoration: none; color: var(--orange-dark); font-size: 13px;
+      font-weight: 700; padding: 9px 11px; border-radius: 10px; background: #fff1e3;
+    }
+    .empty { text-align: center; color: var(--muted); padding: 34px 12px; border: 1px dashed var(--line); border-radius: 15px; }
+    footer { color: #94877a; text-align: center; font-size: 12px; margin-top: 24px; line-height: 1.7; }
+    @media (max-width: 420px) {
+      main { padding: 20px 13px 44px; }
+      .card { padding: 15px; border-radius: 19px; }
+      .file { gap: 10px; padding: 11px; }
+      .download { padding: 8px; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="mark" aria-hidden="true">橙</div>
+    <div>
+      <h1>热橙互传</h1>
+      <p>文件只在当前热点局域网内传输</p>
+    </div>
+  </header>
+
+  <section class="card">
+    <div class="upload" id="drop">
+      <strong>把文件传到电脑</strong>
+      <span id="limit">正在读取本机限制…</span>
+      <label class="pick" for="file">选择文件</label>
+      <input id="file" type="file" multiple>
+    </div>
+    <div id="progress" class="progress" aria-hidden="true"><i id="bar"></i></div>
+    <div id="status" class="status" role="status">选择文件后会自动开始上传</div>
+  </section>
+
+  <div class="section-title">
+    <h2>电脑分享的文件</h2>
+    <button id="refresh" type="button">刷新</button>
+  </div>
+  <ul class="files" id="files" aria-live="polite"></ul>
+  <footer>请仅在可信热点下使用 · 关闭分享后此页面立即失效</footer>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const fileInput = $('file');
+  const drop = $('drop');
+  const status = $('status');
+  const files = $('files');
+  const progress = $('progress');
+  const bar = $('bar');
+
+  function formatBytes(value) {
+    if (!Number.isFinite(value) || value < 1024) return `${value || 0} B`;
+    const units = ['KB', 'MB', 'GB', 'TB'];
+    let size = value;
+    let index = -1;
+    do { size /= 1024; index += 1; } while (size >= 1024 && index < units.length - 1);
+    return `${size >= 10 ? size.toFixed(0) : size.toFixed(1)} ${units[index]}`;
+  }
+
+  function setStatus(message, kind = '') {
+    status.textContent = message;
+    status.className = `status ${kind}`;
+  }
+
+  function extension(name) {
+    const index = name.lastIndexOf('.');
+    if (index <= 0 || index === name.length - 1) return 'FILE';
+    return name.slice(index + 1, index + 5).toUpperCase();
+  }
+
+  function renderFiles(items) {
+    files.replaceChildren();
+    if (!items.length) {
+      const empty = document.createElement('li');
+      empty.className = 'empty';
+      empty.textContent = '电脑还没有分享文件，可以从手机上传第一份';
+      files.appendChild(empty);
+      return;
+    }
+    for (const item of items) {
+      const row = document.createElement('li');
+      row.className = 'file';
+      const icon = document.createElement('div');
+      icon.className = 'file-icon';
+      icon.textContent = extension(item.name);
+      const body = document.createElement('div');
+      body.className = 'file-body';
+      const name = document.createElement('div');
+      name.className = 'file-name';
+      name.textContent = item.name;
+      const meta = document.createElement('div');
+      meta.className = 'file-meta';
+      meta.textContent = `${formatBytes(item.size)} · ${item.modified}`;
+      body.append(name, meta);
+      const link = document.createElement('a');
+      link.className = 'download';
+      link.textContent = '下载';
+      link.href = `download/${encodeURIComponent(item.name)}`;
+      row.append(icon, body, link);
+      files.appendChild(row);
+    }
+  }
+
+  async function refresh() {
+    try {
+      const response = await fetch('api/files', { cache: 'no-store' });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || '读取文件列表失败');
+      $('limit').textContent = `单个文件最大 ${data.max_upload_mb} MB · 同名文件自动保留`;
+      renderFiles(data.files);
+    } catch (error) {
+      setStatus(error.message || '连接已失效，请重新扫描电脑上的二维码', 'error');
+    }
+  }
+
+  function upload(filesToSend) {
+    const selected = Array.from(filesToSend || []);
+    if (!selected.length) return;
+    const form = new FormData();
+    for (const file of selected.slice(0, 20)) form.append('file', file, file.name);
+    const request = new XMLHttpRequest();
+    request.open('POST', 'api/upload');
+    request.upload.onprogress = (event) => {
+      if (!event.lengthComputable) return;
+      progress.style.display = 'block';
+      bar.style.width = `${Math.round(event.loaded * 100 / event.total)}%`;
+      setStatus(`正在上传 ${selected.length} 个文件 · ${Math.round(event.loaded * 100 / event.total)}%`);
+    };
+    request.onload = () => {
+      progress.style.display = 'none';
+      bar.style.width = '0';
+      let data = {};
+      try { data = JSON.parse(request.responseText); } catch (_) {}
+      if (request.status >= 200 && request.status < 300) {
+        setStatus(`已上传：${data.name || selected[0].name}`, 'ok');
+        refresh();
+      } else {
+        setStatus(data.error || '上传失败，请重试', 'error');
+      }
+    };
+    request.onerror = () => {
+      progress.style.display = 'none';
+      setStatus('网络连接中断，文件未上传完成', 'error');
+    };
+    setStatus('正在准备上传…');
+    request.send(form);
+  }
+
+  fileInput.addEventListener('change', () => {
+    upload(fileInput.files);
+    fileInput.value = '';
+  });
+  for (const eventName of ['dragenter', 'dragover']) {
+    drop.addEventListener(eventName, (event) => {
+      event.preventDefault();
+      drop.classList.add('drag');
+    });
+  }
+  for (const eventName of ['dragleave', 'drop']) {
+    drop.addEventListener(eventName, (event) => {
+      event.preventDefault();
+      drop.classList.remove('drag');
+    });
+  }
+  drop.addEventListener('drop', (event) => upload(event.dataTransfer.files));
+  $('refresh').addEventListener('click', refresh);
+  refresh();
+  setInterval(refresh, 15000);
+})();
+</script>
+</body>
+</html>

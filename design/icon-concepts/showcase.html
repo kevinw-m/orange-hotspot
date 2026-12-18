@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>热橙图标概念</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 48px 54px;
+      color: #1f2937;
+      background: #f3f6fa;
+      font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+    header { display: flex; align-items: end; justify-content: space-between; margin-bottom: 34px; }
+    h1 { margin: 0 0 8px; font-size: 34px; letter-spacing: .02em; }
+    header p { margin: 0; color: #667085; font-size: 16px; }
+    .criteria { display: flex; gap: 10px; }
+    .criteria span { padding: 8px 13px; border: 1px solid #dce4ed; border-radius: 8px; background: #fff; font-size: 13px; }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+    .card {
+      min-height: 410px; padding: 24px; border: 1px solid #dce4ed; border-radius: 16px;
+      background: #fff; box-shadow: 0 8px 28px rgba(21, 43, 68, .07);
+    }
+    .card.dark { color: #e6edf5; background: #151e2b; border-color: #2a3646; }
+    .art { height: 260px; display: grid; place-items: center; }
+    .art img { width: 236px; height: 236px; filter: drop-shadow(0 14px 18px rgba(23, 36, 50, .14)); }
+    .title { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
+    .title h2 { margin: 0; font-size: 20px; }
+    .badge { padding: 5px 9px; border-radius: 7px; background: #e8f3ff; color: #0c5ca8; font-size: 12px; font-weight: 700; }
+    .dark .badge { background: #172b42; color: #7ebeff; }
+    .desc { margin: 10px 0 0; color: #667085; font-size: 13px; line-height: 1.6; }
+    .dark .desc { color: #94a3b8; }
+    .sizes { display: flex; align-items: end; gap: 15px; margin-top: 20px; padding-top: 16px; border-top: 1px solid #edf1f5; }
+    .dark .sizes { border-color: #2a3646; }
+    .size { display: grid; justify-items: center; gap: 5px; color: #98a2b3; font-size: 10px; }
+    .size img { display: block; }
+    .wide { grid-column: span 2; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>热橙 · 图标概念</h1>
+      <p>圆形图标 · 无文字 · 橙色果感 · WiFi 信号 · 热度暗示</p>
+    </div>
+    <div class="criteria"><span>WiFi</span><span>橙子</span><span>热</span></div>
+  </header>
+  <main class="grid">
+    <article class="card">
+      <div class="art"><img src="01-heatwave-signal.svg"></div>
+      <div class="title"><h2>A · 热浪信号橙</h2><span class="badge">最直接</span></div>
+      <p class="desc">橙子、WiFi 弧线、热气和绿叶四个识别点都完整，第一次看到也容易理解。</p>
+      <div class="sizes">
+        <div class="size"><img src="01-heatwave-signal.svg" width="48" height="48">48</div>
+        <div class="size"><img src="01-heatwave-signal.svg" width="32" height="32">32</div>
+        <div class="size"><img src="01-heatwave-signal.svg" width="24" height="24">24</div>
+        <div class="size"><img src="01-heatwave-signal.svg" width="16" height="16">16</div>
+      </div>
+    </article>
+    <article class="card">
+      <div class="art"><img src="02-citrus-slice.svg"></div>
+      <div class="title"><h2>B · 橙瓣热点</h2><span class="badge">最像橙子</span></div>
+      <p class="desc">橙子横切面与果瓣最鲜明，白色信号弧线直接压在其中，果实识别最强。</p>
+      <div class="sizes">
+        <div class="size"><img src="02-citrus-slice.svg" width="48" height="48">48</div>
+        <div class="size"><img src="02-citrus-slice.svg" width="32" height="32">32</div>
+        <div class="size"><img src="02-citrus-slice.svg" width="24" height="24">24</div>
+        <div class="size"><img src="02-citrus-slice.svg" width="16" height="16">16</div>
+      </div>
+    </article>
+    <article class="card">
+      <div class="art"><img src="03-orange-flame.svg"></div>
+      <div class="title"><h2>C · 橙焰热点</h2><span class="badge">最强调“热”</span></div>
+      <p class="desc">橙子与火焰合为一体，热气感最强；绿叶和圆形轮廓补回水果联想。</p>
+      <div class="sizes">
+        <div class="size"><img src="03-orange-flame.svg" width="48" height="48">48</div>
+        <div class="size"><img src="03-orange-flame.svg" width="32" height="32">32</div>
+        <div class="size"><img src="03-orange-flame.svg" width="24" height="24">24</div>
+        <div class="size"><img src="03-orange-flame.svg" width="16" height="16">16</div>
+      </div>
+    </article>
+    <article class="card dark">
+      <div class="art"><img src="04-steaming-orange.svg"></div>
+      <div class="title"><h2>D · 热气鲜橙</h2><span class="badge">深色任务栏</span></div>
+      <p class="desc">深色圆底让橙色果实和热气更醒目，WiFi 直接镂空在橙子上，夜间质感最好。</p>
+      <div class="sizes">
+        <div class="size"><img src="04-steaming-orange.svg" width="48" height="48">48</div>
+        <div class="size"><img src="04-steaming-orange.svg" width="32" height="32">32</div>
+        <div class="size"><img src="04-steaming-orange.svg" width="24" height="24">24</div>
+        <div class="size"><img src="04-steaming-orange.svg" width="16" height="16">16</div>
+      </div>
+    </article>
+    <article class="card">
+      <div class="art"><img src="05-sunrise-orange.svg"></div>
+      <div class="title"><h2>E · 橙日升温</h2><span class="badge">最简洁</span></div>
+      <p class="desc">用橙子色的暖阳、向上热气和 WiFi 弧线表达“网络正在升温”，更适合极简风。</p>
+      <div class="sizes">
+        <div class="size"><img src="05-sunrise-orange.svg" width="48" height="48">48</div>
+        <div class="size"><img src="05-sunrise-orange.svg" width="32" height="32">32</div>
+        <div class="size"><img src="05-sunrise-orange.svg" width="24" height="24">24</div>
+        <div class="size"><img src="05-sunrise-orange.svg" width="16" height="16">16</div>
+      </div>
+    </article>
+  </main>
+</body>
+</html>
