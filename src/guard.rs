@@ -32,7 +32,7 @@ impl GuardAction {
             Self::AllowShare { .. } => "放行局域网文件互传",
             Self::RemoveShare => "撤销文件互传防火墙规则",
             Self::SetBlock { blocked: true, .. } => "禁止设备联网",
-            Self::SetBlock { blocked: false, .. } => "解除设备禁止",
+            Self::SetBlock { blocked: false, .. } => "恢复设备联网",
             Self::SetLimit { kbps: 0, .. } => "取消设备限速",
             Self::SetLimit { .. } => "设置设备限速",
         }

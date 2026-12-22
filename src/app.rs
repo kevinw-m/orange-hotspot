@@ -1,7 +1,7 @@
 use crate::autostart;
 use crate::guard::{GuardAction, GuardNotice};
 use crate::hotspot::{HotspotCommand, HotspotEvent, OperationNotice};
-use crate::model::{AppTheme, BandPreference, DeviceBook, DeviceMemory, HotspotSnapshot, Settings};
+use crate::model::{AppTheme, BandPreference, DeviceBook, HotspotSnapshot, Settings};
 use crate::platform;
 use crate::share::{self, ShareRuntime};
 use crate::storage::{random_password, Store};
@@ -49,7 +49,6 @@ enum PaletteToken {
     InfoBorder,
     ErrorBorder,
     NodeInactive,
-    SecondaryButton,
 }
 
 #[derive(Clone, Copy)]
@@ -82,7 +81,6 @@ struct Palette {
     info_border: Color32,
     error_border: Color32,
     node_inactive: Color32,
-    secondary_button: Color32,
 }
 
 const LIGHT_PALETTE: Palette = Palette {
@@ -111,7 +109,6 @@ const LIGHT_PALETTE: Palette = Palette {
     info_border: Color32::from_rgb(193, 220, 248),
     error_border: Color32::from_rgb(240, 190, 192),
     node_inactive: Color32::from_rgb(241, 244, 248),
-    secondary_button: Color32::from_rgb(244, 247, 251),
 };
 
 const DARK_PALETTE: Palette = Palette {
@@ -140,7 +137,6 @@ const DARK_PALETTE: Palette = Palette {
     info_border: Color32::from_rgb(38, 83, 126),
     error_border: Color32::from_rgb(111, 48, 55),
     node_inactive: Color32::from_rgb(37, 49, 66),
-    secondary_button: Color32::from_rgb(35, 47, 63),
 };
 
 static ACTIVE_DARK: AtomicBool = AtomicBool::new(false);
@@ -170,7 +166,104 @@ const WIDGET_ACTIVE: PaletteColor = PaletteColor(PaletteToken::WidgetActive);
 const INFO_BORDER: PaletteColor = PaletteColor(PaletteToken::InfoBorder);
 const ERROR_BORDER: PaletteColor = PaletteColor(PaletteToken::ErrorBorder);
 const NODE_INACTIVE: PaletteColor = PaletteColor(PaletteToken::NodeInactive);
-const SECONDARY_BUTTON: PaletteColor = PaletteColor(PaletteToken::SecondaryButton);
+
+// 左右两张概览侧卡共用外框高度；内高扣除 Frame 上下各 18 的内边距，保证两卡底边对齐。
+const OVERVIEW_SIDE_PANEL_HEIGHT: f32 = 326.0;
+const OVERVIEW_SIDE_PANEL_INNER_HEIGHT: f32 = OVERVIEW_SIDE_PANEL_HEIGHT - 36.0;
+
+// 动效节奏参考 Argus：167ms 用于悬停与退出，250ms 用于导航选中与页面入场。
+const MOTION_FAST: Duration = Duration::from_millis(167);
+const MOTION_SLOW: Duration = Duration::from_millis(250);
+const MOTION_PRESS: Duration = Duration::from_millis(100);
+const MOTION_FRAME: Duration = Duration::from_millis(16);
+const PAGE_ENTER_SHIFT: f32 = 32.0;
+
+/// 单值动画状态；目标变化时从当前采样值重新起步，保证中途反向也连续。
+#[derive(Clone, Copy)]
+struct ScalarMotion {
+    from: f32,
+    to: f32,
+    started: Instant,
+    duration: Duration,
+}
+
+impl ScalarMotion {
+    /// 创建已经停在目标值上的静止状态。
+    fn settled(value: f32, now: Instant) -> Self {
+        Self {
+            from: value,
+            to: value,
+            started: now,
+            duration: Duration::ZERO,
+        }
+    }
+
+    /// 按指定缓动函数计算当前进度下的插值。
+    fn sample(&self, now: Instant, easing: fn(f32) -> f32) -> f32 {
+        let progress = if self.duration.is_zero() {
+            1.0
+        } else {
+            (now.saturating_duration_since(self.started).as_secs_f32()
+                / self.duration.as_secs_f32())
+            .min(1.0)
+        };
+        self.from + (self.to - self.from) * easing(progress)
+    }
+
+    /// 判断动画是否仍在推进，便于按帧请求重绘。
+    fn running(&self, now: Instant) -> bool {
+        !self.duration.is_zero() && now.saturating_duration_since(self.started) < self.duration
+    }
+}
+
+/// 矩形动画状态，用于让导航选中下划线在标签之间平滑滑动。
+#[derive(Clone, Copy)]
+struct RectMotion {
+    from: Rect,
+    to: Rect,
+    started: Instant,
+    duration: Duration,
+}
+
+impl RectMotion {
+    /// 创建已经停在目标矩形上的静止状态。
+    fn settled(rect: Rect, now: Instant) -> Self {
+        Self {
+            from: rect,
+            to: rect,
+            started: now,
+            duration: Duration::ZERO,
+        }
+    }
+
+    /// 按指定缓动函数在起点与目标矩形之间插值。
+    fn sample(&self, now: Instant, easing: fn(f32) -> f32) -> Rect {
+        let progress = if self.duration.is_zero() {
+            1.0
+        } else {
+            (now.saturating_duration_since(self.started).as_secs_f32()
+                / self.duration.as_secs_f32())
+            .min(1.0)
+        };
+        let t = easing(progress);
+        let mix = |from: f32, to: f32| from + (to - from) * t;
+        Rect::from_min_max(
+            egui::pos2(
+                mix(self.from.min.x, self.to.min.x),
+                mix(self.from.min.y, self.to.min.y),
+            ),
+            egui::pos2(
+                mix(self.from.max.x, self.to.max.x),
+                mix(self.from.max.y, self.to.max.y),
+            ),
+        )
+    }
+
+    /// 判断矩形动画是否仍在推进。
+    fn running(&self, now: Instant) -> bool {
+        !self.duration.is_zero() && now.saturating_duration_since(self.started) < self.duration
+    }
+}
 
 fn active_palette() -> Palette {
     if ACTIVE_DARK.load(Ordering::Relaxed) {
@@ -182,6 +275,101 @@ fn active_palette() -> Palette {
 
 fn set_active_dark(dark: bool) {
     ACTIVE_DARK.store(dark, Ordering::Relaxed);
+}
+
+/// 按给定缓动函数把浮点动画推进到目标值，并在动画期间请求下一帧。
+fn animate_scalar(
+    ctx: &egui::Context,
+    id: Id,
+    target: f32,
+    duration: Duration,
+    easing: fn(f32) -> f32,
+) -> f32 {
+    let now = Instant::now();
+    let mut motion = ctx
+        .data(|data| data.get_temp::<ScalarMotion>(id))
+        .unwrap_or_else(|| ScalarMotion::settled(target, now));
+    if (motion.to - target).abs() > 0.001 {
+        motion.from = motion.sample(now, easing);
+        motion.to = target;
+        motion.started = now;
+        motion.duration = duration;
+    }
+    let value = motion.sample(now, easing);
+    let running = motion.running(now);
+    ctx.data_mut(|data| data.insert_temp(id, motion));
+    if running {
+        ctx.request_repaint_after(MOTION_FRAME);
+    }
+    value
+}
+
+/// 按给定缓动函数把矩形动画推进到目标位置，用于导航选中标记。
+fn animate_rect(
+    ctx: &egui::Context,
+    id: Id,
+    target: Rect,
+    duration: Duration,
+    easing: fn(f32) -> f32,
+) -> Rect {
+    let now = Instant::now();
+    let mut motion = ctx
+        .data(|data| data.get_temp::<RectMotion>(id))
+        .unwrap_or_else(|| RectMotion::settled(target, now));
+    if motion.to != target {
+        motion.from = motion.sample(now, easing);
+        motion.to = target;
+        motion.started = now;
+        motion.duration = duration;
+    }
+    let value = motion.sample(now, easing);
+    let running = motion.running(now);
+    ctx.data_mut(|data| data.insert_temp(id, motion));
+    if running {
+        ctx.request_repaint_after(MOTION_FRAME);
+    }
+    value
+}
+
+/// 使用 CSS cubic-bezier 语义求解缓动曲线，保证与 Argus 的 Fluent 节奏一致。
+fn cubic_bezier_ease(x1: f32, y1: f32, x2: f32, y2: f32, x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    if x == 0.0 || x == 1.0 {
+        return x;
+    }
+    let sample = |a: f32, b: f32, t: f32| {
+        let inverse = 1.0 - t;
+        3.0 * inverse * inverse * t * a + 3.0 * inverse * t * t * b + t * t * t
+    };
+    let (mut low, mut high, mut t) = (0.0, 1.0, x);
+    for _ in 0..12 {
+        let current_x = sample(x1, x2, t);
+        if (current_x - x).abs() < 0.0002 {
+            break;
+        }
+        if current_x < x {
+            low = t;
+        } else {
+            high = t;
+        }
+        t = (low + high) * 0.5;
+    }
+    sample(y1, y2, t)
+}
+
+/// Argus 的 Fluent 减速曲线：悬停、按压与入场淡变使用。
+fn ease_out(t: f32) -> f32 {
+    cubic_bezier_ease(0.1, 0.9, 0.2, 1.0, t)
+}
+
+/// Argus 的页面入场曲线：导航选中标记与页面滑动使用。
+fn ease_enter(t: f32) -> f32 {
+    cubic_bezier_ease(0.33, 1.0, 0.68, 1.0, t)
+}
+
+/// Argus 的加速退出曲线：提示条离场使用。
+fn ease_in(t: f32) -> f32 {
+    cubic_bezier_ease(0.7, 0.0, 1.0, 0.5, t)
 }
 
 impl From<PaletteColor> for Color32 {
@@ -213,12 +401,11 @@ impl From<PaletteColor> for Color32 {
             PaletteToken::InfoBorder => palette.info_border,
             PaletteToken::ErrorBorder => palette.error_border,
             PaletteToken::NodeInactive => palette.node_inactive,
-            PaletteToken::SecondaryButton => palette.secondary_button,
         }
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 enum Page {
     Home,
     Devices,
@@ -259,13 +446,27 @@ enum ToastKind {
 struct Toast {
     message: String,
     kind: ToastKind,
+    born: Instant,
     expires: Instant,
 }
 
 #[derive(Clone)]
 struct DeviceDraft {
     alias: String,
-    limit_mbps: f32,
+    limit_kb_per_s: f32,
+}
+
+const MIN_LIMIT_KB_PER_S: f32 = 8.0;
+
+/// 将界面输入换算为 QoS 参数；仅已限速设备允许返回 0 以执行取消操作。
+fn limit_kbps_for_apply(limit_active: bool, limit_kb_per_s: f32) -> Option<u64> {
+    if limit_active {
+        return Some(0);
+    }
+    if !limit_kb_per_s.is_finite() || limit_kb_per_s < MIN_LIMIT_KB_PER_S {
+        return None;
+    }
+    Some((limit_kb_per_s * 8.0).round() as u64)
 }
 
 enum UpdateState {
@@ -279,6 +480,8 @@ enum UpdateState {
 pub struct OrangeHotspotApp {
     page: Page,
     last_page: Page,
+    page_switched: Instant,
+    page_direction: f32,
     scroll_top_frames: u8,
     store: Option<Store>,
     preview: bool,
@@ -295,6 +498,7 @@ pub struct OrangeHotspotApp {
     guard_rx: Receiver<GuardNotice>,
     pending_hotspot: Option<String>,
     pending_guard: Option<(String, GuardAction)>,
+    pending_guard_device_key: Option<String>,
     share: Arc<ShareRuntime>,
     share_server_error: Option<String>,
     zero_clients_since: Option<Instant>,
@@ -413,6 +617,8 @@ impl OrangeHotspotApp {
         let mut app = Self {
             page: preview_page,
             last_page: preview_page,
+            page_switched: Instant::now(),
+            page_direction: 1.0,
             scroll_top_frames: 12,
             store,
             preview,
@@ -429,6 +635,7 @@ impl OrangeHotspotApp {
             guard_rx,
             pending_hotspot: None,
             pending_guard: None,
+            pending_guard_device_key: None,
             share,
             share_server_error,
             zero_clients_since: None,
@@ -491,10 +698,12 @@ impl OrangeHotspotApp {
         } else {
             4
         };
+        let now = Instant::now();
         self.toast = Some(Toast {
             message: message.into(),
             kind,
-            expires: Instant::now() + Duration::from_secs(seconds),
+            born: now,
+            expires: now + Duration::from_secs(seconds),
         });
     }
 
@@ -522,6 +731,21 @@ impl OrangeHotspotApp {
         }
     }
 
+    /// 记录设备策略对应的稳定设备键，保证异步执行成功后按 MAC 回写界面状态。
+    fn send_device_guard(
+        &mut self,
+        device_key: String,
+        action: GuardAction,
+        pending: &str,
+    ) -> bool {
+        if self.send_guard(action, pending) {
+            self.pending_guard_device_key = Some(device_key);
+            true
+        } else {
+            false
+        }
+    }
+
     fn poll_background_events(&mut self) {
         while let Ok(event) = self.hotspot_rx.try_recv() {
             match event {
@@ -531,8 +755,11 @@ impl OrangeHotspotApp {
         }
         while let Ok(notice) = self.guard_rx.try_recv() {
             self.pending_guard = None;
+            let device_key = self.pending_guard_device_key.take();
             match notice.result {
-                Ok(()) => self.accept_guard_success(&notice.action),
+                Ok(()) => {
+                    self.accept_guard_success(&notice.action, device_key.as_deref());
+                }
                 Err(error) => self.notify(
                     format!("{}失败：{error}", notice.action.label()),
                     ToastKind::Error,
@@ -549,7 +776,7 @@ impl OrangeHotspotApp {
         if self
             .toast
             .as_ref()
-            .is_some_and(|toast| Instant::now() >= toast.expires)
+            .is_some_and(|toast| Instant::now() >= toast.expires + MOTION_FAST)
         {
             self.toast = None;
         }
@@ -605,7 +832,7 @@ impl OrangeHotspotApp {
         self.snapshot = snapshot;
     }
 
-    fn accept_guard_success(&mut self, action: &GuardAction) {
+    fn accept_guard_success(&mut self, action: &GuardAction, device_key: Option<&str>) {
         match action {
             GuardAction::AllowShare { .. } => {
                 let port = self.share.port();
@@ -633,29 +860,22 @@ impl OrangeHotspotApp {
                 self.notify("文件互传已关闭", ToastKind::Info);
             }
             GuardAction::SetBlock { ip, blocked } => {
-                if let Some(memory) = self.devices.devices.get_mut(ip) {
-                    memory.blocked = *blocked;
-                } else {
-                    self.devices.devices.insert(
-                        ip.clone(),
-                        DeviceMemory {
-                            blocked: *blocked,
-                            ..Default::default()
-                        },
-                    );
-                }
+                let key = device_key.unwrap_or(ip);
+                let memory = self.devices.devices.entry(key.to_owned()).or_default();
+                memory.blocked = *blocked;
                 self.persist_devices();
                 self.notify(
                     if *blocked {
                         "禁止策略已写入 Windows 活动防火墙"
                     } else {
-                        "已解除该设备的禁止策略"
+                        "已恢复该设备的联网"
                     },
                     ToastKind::Success,
                 );
             }
             GuardAction::SetLimit { ip, kbps } => {
-                let entry = self.devices.devices.entry(ip.clone()).or_default();
+                let key = device_key.unwrap_or(ip);
+                let entry = self.devices.devices.entry(key.to_owned()).or_default();
                 entry.limit_kbps = *kbps;
                 self.persist_devices();
                 self.notify(
@@ -696,6 +916,30 @@ impl OrangeHotspotApp {
                 Err(error) => self.notify(format!("请先修正热点设置：{error}"), ToastKind::Error),
             }
         }
+    }
+
+    /// 从概览卡片启动热点；热点已开启时仅提示状态，避免误触关闭共享。
+    fn open_hotspot_from_overview(&mut self) {
+        if self.snapshot.running {
+            self.notify("热点已开启", ToastKind::Info);
+            return;
+        }
+        if self.pending_hotspot.is_some() {
+            return;
+        }
+        self.toggle_hotspot();
+    }
+
+    /// 切换页面并立即开始入场动画，避免新页面先静止一帧再跳动。
+    fn navigate_to(&mut self, page: Page) {
+        if self.page == page {
+            return;
+        }
+        self.page_direction = if page > self.page { 1.0 } else { -1.0 };
+        self.page_switched = Instant::now();
+        self.scroll_top_frames = 12;
+        self.page = page;
+        self.last_page = page;
     }
 
     fn schedule_settings_apply(&mut self) {
@@ -862,6 +1106,9 @@ impl OrangeHotspotApp {
     }
 
     fn top_nav(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let mut next_page = None;
+        let mut selected_underline = None;
         ui.horizontal_centered(|ui| {
             brand_logo(ui, 32.0);
             ui.add_space(2.0);
@@ -878,30 +1125,49 @@ impl OrangeHotspotApp {
                 let selected = self.page == page;
                 let (rect, response) =
                     ui.allocate_exact_size(Vec2::new(78.0, 42.0), Sense::click());
-                let foreground = if selected {
-                    ORANGE_DARK
-                } else if response.hovered() {
-                    INK
+                let hover = if !selected && response.hovered() {
+                    1.0
                 } else {
-                    MUTED
+                    0.0
+                };
+                let hover = animate_scalar(
+                    &ctx,
+                    Id::unique(("top-nav-hover", page.title())),
+                    hover,
+                    MOTION_FAST,
+                    ease_out,
+                );
+                let foreground: Color32 = if selected {
+                    ORANGE_DARK.into()
+                } else {
+                    blend_color(MUTED.into(), INK.into(), hover)
                 };
                 ui.painter().text(
                     rect.center(),
                     Align2::CENTER_CENTER,
                     page.title(),
                     FontId::new(13.0, FontFamily::Proportional),
-                    foreground.into(),
+                    foreground,
                 );
                 if selected {
-                    let underline = Rect::from_min_max(
+                    selected_underline = Some(Rect::from_min_max(
                         egui::pos2(rect.center().x - 15.0, rect.max.y - 3.0),
                         egui::pos2(rect.center().x + 15.0, rect.max.y),
-                    );
-                    ui.painter().rect_filled(underline, 2.0, ORANGE);
+                    ));
                 }
                 if response.clicked() {
-                    self.page = page;
+                    next_page = Some(page);
                 }
+            }
+            if let Some(target) = selected_underline {
+                let underline = animate_rect(
+                    &ctx,
+                    Id::unique("orange-top-nav-indicator"),
+                    target,
+                    MOTION_SLOW,
+                    ease_enter,
+                );
+                ui.painter().rect_filled(underline, 2.0, ORANGE);
             }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -925,6 +1191,9 @@ impl OrangeHotspotApp {
                 ui.label(RichText::new("LOCAL").size(10.0).color(MUTED));
             });
         });
+        if let Some(page) = next_page {
+            self.navigate_to(page);
+        }
     }
 
     fn overview_page(&mut self, ui: &mut egui::Ui) {
@@ -939,9 +1208,13 @@ impl OrangeHotspotApp {
         } else {
             self.snapshot.upstream_name.clone()
         };
+        let mut open_hotspot = false;
+        let mut open_devices = false;
+        let mut open_share = false;
         ui.columns(4, |columns| {
-            metric_tile(
+            open_hotspot = metric_tile(
                 &mut columns[0],
+                "hotspot",
                 "无线热点",
                 if running { "在线" } else { "离线" },
                 if running {
@@ -950,16 +1223,20 @@ impl OrangeHotspotApp {
                     "点击下方按钮开启共享"
                 },
                 if running { ORANGE } else { MUTED },
+                Some(ORANGE.into()),
             );
-            metric_tile(
+            open_devices = metric_tile(
                 &mut columns[1],
+                "devices",
                 "已连接设备",
                 &format!("{} 台", self.snapshot.client_count),
                 &client_detail,
                 PURPLE,
+                Some(PURPLE.into()),
             );
             metric_tile(
                 &mut columns[2],
+                "upstream",
                 "上游网络",
                 if self.snapshot.internet_access {
                     "在线"
@@ -968,9 +1245,11 @@ impl OrangeHotspotApp {
                 },
                 &upstream,
                 GREEN,
+                None,
             );
-            metric_tile(
+            open_share = metric_tile(
                 &mut columns[3],
+                "share",
                 "文件互传",
                 if self.share.is_enabled() {
                     "已开启"
@@ -983,21 +1262,34 @@ impl OrangeHotspotApp {
                     "在“文件互传”中开启"
                 },
                 CYAN,
+                Some(CYAN.into()),
             );
         });
+        if open_hotspot {
+            self.open_hotspot_from_overview();
+        }
+        if open_devices {
+            self.navigate_to(Page::Devices);
+        }
+        if open_share {
+            self.navigate_to(Page::Share);
+        }
 
         ui.add_space(14.0);
         let gap = 12.0;
         let left_width = ((ui.available_width() - gap) * 0.66).max(480.0);
         ui.horizontal(|ui| {
             ui.allocate_ui_with_layout(
-                Vec2::new(left_width, 306.0),
+                Vec2::new(left_width, OVERVIEW_SIDE_PANEL_HEIGHT),
                 Layout::top_down(Align::LEFT),
                 |ui| self.hotspot_panel(ui),
             );
             ui.add_space(gap);
             ui.allocate_ui_with_layout(
-                Vec2::new((ui.available_width() - 2.0).max(260.0), 306.0),
+                Vec2::new(
+                    (ui.available_width() - 2.0).max(260.0),
+                    OVERVIEW_SIDE_PANEL_HEIGHT,
+                ),
                 Layout::top_down(Align::LEFT),
                 |ui| self.network_link_panel(ui),
             );
@@ -1051,6 +1343,7 @@ impl OrangeHotspotApp {
             .shadow(card_shadow())
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
+                ui.set_min_height(OVERVIEW_SIDE_PANEL_INNER_HEIGHT);
                 ui.horizontal(|ui| {
                     ui.painter().circle_filled(
                         ui.cursor().min + Vec2::new(4.0, 10.0),
@@ -1067,22 +1360,21 @@ impl OrangeHotspotApp {
                         pill(ui, "待机", SURFACE_MUTED, MUTED);
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let (label, fill, text_color): (&str, Color32, Color32) = if running {
-                            ("关闭热点", WHITE.into(), INK.into())
+                        let (label, kind) = if running {
+                            ("关闭热点", ActionButtonKind::Danger)
                         } else {
-                            ("开启热点", ORANGE.into(), Color32::WHITE)
+                            ("开启热点", ActionButtonKind::Primary)
                         };
-                        let button = egui::Button::new(
-                            RichText::new(label).size(13.0).strong().color(text_color),
-                        )
-                        .fill(fill)
-                        .stroke(Stroke::new(1.0, if running { LINE } else { ORANGE }))
-                        .corner_radius(7)
-                        .min_size(Vec2::new(112.0, 34.0));
-                        if ui
-                            .add_enabled(self.pending_hotspot.is_none(), button)
-                            .clicked()
-                        {
+                        let button = action_button(
+                            ui,
+                            "hotspot-toggle",
+                            label,
+                            ActionButtonSpec::new(kind)
+                                .min_size(Vec2::new(112.0, 34.0))
+                                .font_size(13.0),
+                            self.pending_hotspot.is_none(),
+                        );
+                        if button.clicked() {
                             self.toggle_hotspot();
                         }
                     });
@@ -1095,81 +1387,108 @@ impl OrangeHotspotApp {
                     let wifi_qr =
                         wifi_qr_payload(&self.snapshot.ssid, &self.saved.hotspot.passphrase);
                     ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            caption(ui, "WIFI 名称");
-                            ui.label(
-                                RichText::new(&self.snapshot.ssid)
-                                    .size(23.0)
-                                    .strong()
-                                    .color(INK),
-                            );
-                        });
-                        ui.add_space(36.0);
-                        ui.vertical(|ui| {
-                            caption(ui, "访问密码");
-                            let masked = if self.show_password {
-                                self.saved.hotspot.passphrase.clone()
-                            } else {
-                                "••••••••••••".into()
-                            };
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    RichText::new(masked)
-                                        .family(FontFamily::Monospace)
-                                        .size(17.0)
-                                        .color(INK),
-                                );
-                                if compact_button(
-                                    ui,
-                                    if self.show_password {
-                                        "隐藏"
-                                    } else {
-                                        "显示"
-                                    },
-                                    false,
-                                ) {
-                                    self.show_password = !self.show_password;
-                                }
-                                if compact_button(ui, "复制", true) {
-                                    self.copy_text(
-                                        "热点密码",
-                                        self.saved.hotspot.passphrase.clone(),
-                                    );
-                                }
-                            });
-                        });
-                        ui.add_space((ui.available_width() - 136.0).max(0.0));
-                        wifi_connect_qr(ui, &wifi_qr, 136.0);
-                    });
-                    ui.add_space(15.0);
-                    Frame::new()
-                        .fill(SURFACE_ALT.into())
-                        .stroke(Stroke::new(1.0, BORDER_STRONG))
-                        .corner_radius(8)
-                        .inner_margin(Margin::symmetric(12, 9))
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    RichText::new("设备可搜索该 WiFi 名称并输入密码连接")
-                                        .size(12.0)
-                                        .color(MUTED),
-                                );
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    ui.label(
-                                        RichText::new(format!(
-                                            "{} / {} 台设备",
-                                            self.snapshot.client_count, self.snapshot.max_clients
-                                        ))
-                                        .size(12.0)
-                                        .color(ORANGE_DARK),
-                                    );
+                        let qr_size = 136.0;
+                        let qr_gap = 18.0;
+                        let info_width = (ui.available_width() - qr_size - qr_gap).max(0.0);
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(info_width, 0.0),
+                            Layout::top_down(Align::LEFT),
+                            |ui| {
+                                ui.set_width(info_width);
+                                ui.horizontal(|ui| {
+                                    ui.vertical(|ui| {
+                                        caption(ui, "WIFI 名称");
+                                        ui.label(
+                                            RichText::new(&self.snapshot.ssid)
+                                                .size(23.0)
+                                                .strong()
+                                                .color(INK),
+                                        );
+                                    });
+                                    ui.add_space(36.0);
+                                    ui.vertical(|ui| {
+                                        caption(ui, "访问密码");
+                                        let masked = if self.show_password {
+                                            self.saved.hotspot.passphrase.clone()
+                                        } else {
+                                            "••••••••••••".into()
+                                        };
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                RichText::new(masked)
+                                                    .family(FontFamily::Monospace)
+                                                    .size(17.0)
+                                                    .color(INK),
+                                            );
+                                            if compact_button(
+                                                ui,
+                                                "hotspot-password-visibility",
+                                                if self.show_password {
+                                                    "隐藏"
+                                                } else {
+                                                    "显示"
+                                                },
+                                                false,
+                                            ) {
+                                                self.show_password = !self.show_password;
+                                            }
+                                            if compact_button(
+                                                ui,
+                                                "hotspot-password-copy",
+                                                "复制",
+                                                true,
+                                            ) {
+                                                self.copy_text(
+                                                    "热点密码",
+                                                    self.saved.hotspot.passphrase.clone(),
+                                                );
+                                            }
+                                        });
+                                    });
                                 });
-                            });
-                        });
+                                ui.add_space(30.0);
+                                // 连接提示放入 Wi-Fi 信息与二维码之间的空白区域，避免额外撑高左侧卡片。
+                                Frame::new()
+                                    .fill(SURFACE_ALT.into())
+                                    .stroke(Stroke::new(1.0, BORDER_STRONG))
+                                    .corner_radius(8)
+                                    .inner_margin(Margin::symmetric(12, 9))
+                                    .show(ui, |ui| {
+                                        ui.set_width(ui.available_width());
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                RichText::new(
+                                                    "设备可搜索该 WiFi 名称并输入密码连接",
+                                                )
+                                                .size(12.0)
+                                                .color(MUTED),
+                                            );
+                                            ui.with_layout(
+                                                Layout::right_to_left(Align::Center),
+                                                |ui| {
+                                                    ui.label(
+                                                        RichText::new(format!(
+                                                            "{} / {} 台设备",
+                                                            self.snapshot.client_count,
+                                                            self.snapshot.max_clients
+                                                        ))
+                                                        .size(12.0)
+                                                        .color(ORANGE_DARK),
+                                                    );
+                                                },
+                                            );
+                                        });
+                                    });
+                            },
+                        );
+                        ui.add_space(qr_gap);
+                        wifi_connect_qr(ui, &wifi_qr, qr_size);
+                    });
                 } else {
+                    let prompt_height = 50.0;
+                    let top_gap = ((ui.available_height() - prompt_height) * 0.5).max(8.0);
                     ui.vertical_centered(|ui| {
-                        ui.add_space(8.0);
+                        ui.add_space(top_gap);
                         ui.label(
                             RichText::new("准备把电脑网络分享给手机")
                                 .size(20.0)
@@ -1182,7 +1501,6 @@ impl OrangeHotspotApp {
                                 .size(12.0)
                                 .color(MUTED),
                         );
-                        ui.add_space(10.0);
                     });
                 }
             });
@@ -1197,6 +1515,7 @@ impl OrangeHotspotApp {
             .shadow(card_shadow())
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
+                ui.set_min_height(OVERVIEW_SIDE_PANEL_INNER_HEIGHT);
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("连接链路").size(14.0).strong().color(INK));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1303,7 +1622,7 @@ impl OrangeHotspotApp {
                 .cloned()
                 .unwrap_or_else(|| DeviceDraft {
                     alias: memory.alias.clone(),
-                    limit_mbps: memory.limit_kbps as f32 / 1000.0,
+                    limit_kb_per_s: memory.limit_kbps as f32 / 8.0,
                 });
             let display_name = if !draft.alias.trim().is_empty() {
                 draft.alias.trim().to_owned()
@@ -1338,10 +1657,7 @@ impl OrangeHotspotApp {
                                 } else if memory.limit_kbps > 0 {
                                     pill(
                                         ui,
-                                        &format!(
-                                            "限速 {:.1} Mbps",
-                                            memory.limit_kbps as f32 / 1000.0
-                                        ),
+                                        &format!("限速 {:.1} KB/s", memory.limit_kbps as f32 / 8.0),
                                         ORANGE_SOFT,
                                         ORANGE_DARK,
                                     );
@@ -1377,54 +1693,69 @@ impl OrangeHotspotApp {
                         ui.add_space(8.0);
                         ui.label(RichText::new("限速").size(11.0).color(MUTED));
                         ui.add(
-                            egui::DragValue::new(&mut draft.limit_mbps)
-                                .range(0.0..=100.0)
-                                .speed(0.1)
-                                .suffix(" Mbps"),
+                            egui::DragValue::new(&mut draft.limit_kb_per_s)
+                                .range(0.0..=12_500.0)
+                                .speed(1.0)
+                                .suffix(" KB/s"),
                         );
                         let has_ip = client.ip.is_some();
-                        let apply_limit = ui
-                            .add_enabled(
-                                has_ip && self.pending_guard.is_none(),
-                                egui::Button::new("应用限速").corner_radius(6),
-                            )
-                            .on_disabled_hover_text("Windows 尚未返回该设备的 IPv4 地址");
+                        let limit_active = memory.limit_kbps > 0;
+                        let limit_label = if limit_active {
+                            "取消限速"
+                        } else {
+                            "应用限速"
+                        };
+                        let apply_limit = action_button(
+                            ui,
+                            ("device-apply-limit", key.as_str()),
+                            limit_label,
+                            ActionButtonSpec::new(ActionButtonKind::Secondary).corner_radius(6.0),
+                            has_ip && self.pending_guard.is_none(),
+                        )
+                        .on_disabled_hover_text("Windows 尚未返回该设备的 IPv4 地址");
                         if apply_limit.clicked() {
                             if let Some(ip) = &client.ip {
-                                let kbps = if draft.limit_mbps < 0.064 {
-                                    0
-                                } else {
-                                    (draft.limit_mbps * 1000.0).round() as u64
-                                };
-                                self.send_guard(
-                                    GuardAction::SetLimit {
-                                        ip: ip.clone(),
-                                        kbps,
-                                    },
-                                    "等待管理员确认 QoS 限速…",
-                                );
+                                match limit_kbps_for_apply(limit_active, draft.limit_kb_per_s) {
+                                    Some(kbps) => {
+                                        self.send_device_guard(
+                                            key.clone(),
+                                            GuardAction::SetLimit {
+                                                ip: ip.clone(),
+                                                kbps,
+                                            },
+                                            if limit_active {
+                                                "等待管理员确认取消 QoS 限速…"
+                                            } else {
+                                                "等待管理员确认 QoS 限速…"
+                                            },
+                                        );
+                                    }
+                                    None => self
+                                        .notify("限速不能低于 8 KB/s（64 Kbps）", ToastKind::Error),
+                                }
                             }
                         }
                         let block_label = if memory.blocked {
-                            "解除禁止"
+                            "恢复联网"
                         } else {
                             "禁止联网"
                         };
-                        let block_button = ui.add_enabled(
+                        let block_button = action_button(
+                            ui,
+                            ("device-block", key.as_str()),
+                            block_label,
+                            ActionButtonSpec::new(if memory.blocked {
+                                ActionButtonKind::SuccessSoft
+                            } else {
+                                ActionButtonKind::DangerSoft
+                            })
+                            .corner_radius(6.0),
                             has_ip && self.pending_guard.is_none(),
-                            egui::Button::new(
-                                RichText::new(block_label).color(if memory.blocked {
-                                    GREEN
-                                } else {
-                                    RED
-                                }),
-                            )
-                            .fill(if memory.blocked { GREEN_SOFT } else { RED_SOFT })
-                            .corner_radius(6),
                         );
                         if block_button.clicked() {
                             if let Some(ip) = &client.ip {
-                                self.send_guard(
+                                self.send_device_guard(
+                                    key.clone(),
                                     GuardAction::SetBlock {
                                         ip: ip.clone(),
                                         blocked: !memory.blocked,
@@ -1491,26 +1822,27 @@ impl OrangeHotspotApp {
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if enabled {
-                            if ui
-                                .add_enabled(
-                                    self.pending_guard.is_none(),
-                                    egui::Button::new("关闭互传").corner_radius(7),
-                                )
-                                .clicked()
+                            if action_button(
+                                ui,
+                                "share-toggle",
+                                "关闭互传",
+                                ActionButtonSpec::new(ActionButtonKind::DangerSoft)
+                                    .min_size(Vec2::new(108.0, 36.0)),
+                                self.pending_guard.is_none(),
+                            )
+                            .clicked()
                             {
                                 self.end_share();
                             }
-                        } else if ui
-                            .add_enabled(
-                                self.pending_guard.is_none() && self.share_server_error.is_none(),
-                                egui::Button::new(
-                                    RichText::new("开启互传").strong().color(Color32::WHITE),
-                                )
-                                .fill(ORANGE)
-                                .corner_radius(7)
+                        } else if action_button(
+                            ui,
+                            "share-toggle",
+                            "开启互传",
+                            ActionButtonSpec::new(ActionButtonKind::Primary)
                                 .min_size(Vec2::new(108.0, 36.0)),
-                            )
-                            .clicked()
+                            self.pending_guard.is_none() && self.share_server_error.is_none(),
+                        )
+                        .clicked()
                         {
                             self.begin_share();
                         }
@@ -1550,19 +1882,27 @@ impl OrangeHotspotApp {
                                 );
                                 ui.add_space(10.0);
                                 ui.horizontal(|ui| {
-                                    if ui
-                                        .add(
-                                            egui::Button::new("复制地址")
-                                                .fill(ORANGE_SOFT)
-                                                .corner_radius(6),
-                                        )
-                                        .clicked()
+                                    if action_button(
+                                        ui,
+                                        "share-copy-address",
+                                        "复制地址",
+                                        ActionButtonSpec::new(ActionButtonKind::Soft)
+                                            .corner_radius(6.0),
+                                        true,
+                                    )
+                                    .clicked()
                                     {
                                         self.copy_text("互传地址", address.to_owned());
                                     }
-                                    if ui
-                                        .add(egui::Button::new("刷新二维码").corner_radius(6))
-                                        .clicked()
+                                    if action_button(
+                                        ui,
+                                        "share-refresh-qr",
+                                        "刷新二维码",
+                                        ActionButtonSpec::new(ActionButtonKind::Secondary)
+                                            .corner_radius(6.0),
+                                        true,
+                                    )
+                                    .clicked()
                                     {
                                         self.share.set_enabled(true);
                                         self.notify("已生成新的随机访问地址", ToastKind::Success);
@@ -1628,15 +1968,25 @@ impl OrangeHotspotApp {
                     // 草稿路径在点击“应用目录”前不会暴露给 HTTP 服务。
                     self.draft.share_folder = PathBuf::from(folder_text.trim());
                 }
-                if ui
-                    .add(egui::Button::new("应用目录").corner_radius(9))
-                    .clicked()
+                if action_button(
+                    ui,
+                    "share-apply-folder",
+                    "应用目录",
+                    ActionButtonSpec::new(ActionButtonKind::Secondary).corner_radius(9.0),
+                    true,
+                )
+                .clicked()
                 {
                     self.save_share_folder();
                 }
-                if ui
-                    .add(egui::Button::new("打开文件夹").corner_radius(9))
-                    .clicked()
+                if action_button(
+                    ui,
+                    "share-open-folder",
+                    "打开文件夹",
+                    ActionButtonSpec::new(ActionButtonKind::Secondary).corner_radius(9.0),
+                    true,
+                )
+                .clicked()
                 {
                     self.open_share_folder();
                 }
@@ -1683,18 +2033,15 @@ impl OrangeHotspotApp {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     for theme in [AppTheme::Dark, AppTheme::Light, AppTheme::System] {
                         let selected = self.draft.theme == theme;
-                        let button = egui::Button::new(
-                            RichText::new(theme.label()).size(12.0).color(if selected {
-                                ORANGE_DARK
-                            } else {
-                                INK
-                            }),
-                        )
-                        .fill(if selected { ORANGE_SOFT } else { SURFACE_ALT })
-                        .stroke(Stroke::new(1.0, if selected { ORANGE } else { LINE }))
-                        .corner_radius(7)
-                        .min_size(Vec2::new(76.0, 34.0));
-                        if ui.add(button).clicked() && !selected {
+                        let theme_button = action_button(
+                            ui,
+                            ("theme-choice", theme.label()),
+                            theme.label(),
+                            ActionButtonSpec::new(ActionButtonKind::Choice(selected))
+                                .min_size(Vec2::new(76.0, 34.0)),
+                            true,
+                        );
+                        if theme_button.clicked() && !selected {
                             self.draft.theme = theme;
                             sync_theme(ui.ctx(), theme);
                             self.apply_settings(false);
@@ -1741,7 +2088,15 @@ impl OrangeHotspotApp {
                 if password_response.changed() {
                     self.schedule_settings_apply();
                 }
-                if ui.button("随机生成").clicked() {
+                if action_button(
+                    ui,
+                    "random-hotspot-password",
+                    "随机生成",
+                    ActionButtonSpec::new(ActionButtonKind::Secondary),
+                    true,
+                )
+                .clicked()
+                {
                     self.draft.hotspot.passphrase = random_password(12);
                     self.show_password = true;
                     self.apply_settings(false);
@@ -1891,16 +2246,16 @@ impl OrangeHotspotApp {
                         );
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui
-                            .add_enabled(
-                                true,
-                                egui::Button::new(RichText::new("恢复默认设置").color(RED))
-                                    .fill(RED_SOFT)
-                                    .stroke(Stroke::new(1.0, ERROR_BORDER))
-                                    .corner_radius(8)
-                                    .min_size(Vec2::new(118.0, 34.0)),
-                            )
-                            .clicked()
+                        if action_button(
+                            ui,
+                            "restore-default-settings",
+                            "恢复默认设置",
+                            ActionButtonSpec::new(ActionButtonKind::DangerSoft)
+                                .min_size(Vec2::new(118.0, 34.0))
+                                .corner_radius(8.0),
+                            true,
+                        )
+                        .clicked()
                         {
                             self.restore_default_settings(ui.ctx());
                         }
@@ -1953,15 +2308,16 @@ impl OrangeHotspotApp {
                         );
                     });
                     ui.add_space((ui.available_width() - 102.0).max(0.0));
-                    if ui
-                        .add(
-                            egui::Button::new(RichText::new("退出应用").size(12.0).color(RED))
-                                .fill(RED_SOFT)
-                                .stroke(Stroke::new(1.0, ERROR_BORDER))
-                                .corner_radius(8)
-                                .min_size(Vec2::new(102.0, 36.0)),
-                        )
-                        .clicked()
+                    if action_button(
+                        ui,
+                        "exit-application",
+                        "退出应用",
+                        ActionButtonSpec::new(ActionButtonKind::DangerSoft)
+                            .min_size(Vec2::new(102.0, 36.0))
+                            .corner_radius(8.0),
+                        true,
+                    )
+                    .clicked()
                     {
                         self.exit_requested = true;
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
@@ -2018,15 +2374,17 @@ impl OrangeHotspotApp {
                         );
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui
-                            .add(
-                                egui::Button::new(RichText::new("↗").size(17.0).color(ORANGE_DARK))
-                                    .fill(Color32::TRANSPARENT)
-                                    .frame(false)
-                                    .min_size(Vec2::splat(34.0)),
-                            )
-                            .on_hover_text("在浏览器打开仓库")
-                            .clicked()
+                        if action_button(
+                            ui,
+                            "open-repository-root",
+                            "↗",
+                            ActionButtonSpec::new(ActionButtonKind::GhostAccent)
+                                .min_size(Vec2::splat(34.0))
+                                .font_size(17.0),
+                            true,
+                        )
+                        .on_hover_text("在浏览器打开仓库")
+                        .clicked()
                         {
                             self.open_repository_page(updater::REPOSITORY_URL);
                         }
@@ -2044,12 +2402,16 @@ impl OrangeHotspotApp {
                         ),
                         ("◇  发行版", format!("{}/releases", updater::REPOSITORY_URL)),
                     ] {
-                        let button = egui::Button::new(RichText::new(label).size(12.0).color(INK))
-                            .fill(SURFACE_ALT)
-                            .stroke(Stroke::new(1.0, LINE))
-                            .corner_radius(7)
-                            .min_size(Vec2::new(104.0, 32.0));
-                        if ui.add(button).clicked() {
+                        if action_button(
+                            ui,
+                            ("repository-link", label),
+                            label,
+                            ActionButtonSpec::new(ActionButtonKind::Secondary)
+                                .min_size(Vec2::new(104.0, 32.0)),
+                            true,
+                        )
+                        .clicked()
+                        {
                             self.open_repository_page(&url);
                         }
                     }
@@ -2088,15 +2450,15 @@ impl OrangeHotspotApp {
                         } else {
                             "重新检查"
                         };
-                        if ui
-                            .add_enabled(
-                                !checking,
-                                egui::Button::new(label)
-                                    .fill(SURFACE_ALT)
-                                    .stroke(Stroke::new(1.0, LINE))
-                                    .corner_radius(7),
-                            )
-                            .clicked()
+                        if action_button(
+                            ui,
+                            "check-for-updates",
+                            label,
+                            ActionButtonSpec::new(ActionButtonKind::Secondary)
+                                .min_size(Vec2::new(92.0, 32.0)),
+                            !checking,
+                        )
+                        .clicked()
                         {
                             self.update_state = UpdateState::Checking;
                             updater::spawn_check(self.update_tx.clone());
@@ -2142,13 +2504,15 @@ impl OrangeHotspotApp {
                             .color(MUTED),
                         );
                         ui.add_space(7.0);
-                        if ui
-                            .add(
-                                egui::Button::new("打开发布页面")
-                                    .fill(ORANGE_SOFT)
-                                    .corner_radius(7),
-                            )
-                            .clicked()
+                        if action_button(
+                            ui,
+                            "open-release-page",
+                            "打开发布页面",
+                            ActionButtonSpec::new(ActionButtonKind::Soft)
+                                .min_size(Vec2::new(112.0, 32.0)),
+                            true,
+                        )
+                        .clicked()
                         {
                             match platform::open_repository_url(&info.release_url) {
                                 Ok(()) => {}
@@ -2178,13 +2542,15 @@ impl OrangeHotspotApp {
                                 ui.label(RichText::new(error).size(11.5).color(RED));
                             });
                         ui.add_space(7.0);
-                        if ui
-                            .add(
-                                egui::Button::new("打开 Releases 页面")
-                                    .fill(SURFACE_ALT)
-                                    .corner_radius(7),
-                            )
-                            .clicked()
+                        if action_button(
+                            ui,
+                            "open-releases-page",
+                            "打开 Releases 页面",
+                            ActionButtonSpec::new(ActionButtonKind::Secondary)
+                                .min_size(Vec2::new(132.0, 32.0)),
+                            true,
+                        )
+                        .clicked()
                         {
                             match platform::open_repository_url(updater::RELEASES_URL) {
                                 Ok(()) => {}
@@ -2485,10 +2851,27 @@ impl OrangeHotspotApp {
             ToastKind::Success => ("✓", GREEN.into(), GREEN_SOFT.into()),
             ToastKind::Error => ("!", RED.into(), RED_SOFT.into()),
         };
+        let now = Instant::now();
+        let enter = (now.saturating_duration_since(toast.born).as_secs_f32()
+            / MOTION_SLOW.as_secs_f32())
+        .min(1.0);
+        let leave = (now.saturating_duration_since(toast.expires).as_secs_f32()
+            / MOTION_FAST.as_secs_f32())
+        .min(1.0);
+        if enter < 1.0 || leave < 1.0 {
+            ctx.request_repaint_after(MOTION_FRAME);
+        }
+        let entered = ease_out(enter);
+        let leaving = ease_in(leave);
         egui::Area::new(Id::unique("orange-hotspot-toast"))
             .order(Order::Foreground)
-            .anchor(Align2::RIGHT_TOP, Vec2::new(-24.0, 72.0))
+            // 入场时从下方 16 像素上移；离场时向左滑出 24 像素并淡出。
+            .anchor(
+                Align2::RIGHT_TOP,
+                Vec2::new(-24.0 - leaving * 24.0, 72.0 + (1.0 - entered) * 16.0),
+            )
             .show(ctx, |ui| {
+                ui.set_opacity(entered * (1.0 - leaving));
                 Frame::new()
                     .fill(WHITE.into())
                     .stroke(Stroke::new(1.0, LINE))
@@ -2564,6 +2947,12 @@ impl eframe::App for OrangeHotspotApp {
         }
         sync_theme(ctx, self.draft.theme);
         if self.last_page != self.page {
+            self.page_direction = if self.page > self.last_page {
+                1.0
+            } else {
+                -1.0
+            };
+            self.page_switched = Instant::now();
             self.last_page = self.page;
             self.scroll_top_frames = 12;
         }
@@ -2589,6 +2978,16 @@ impl eframe::App for OrangeHotspotApp {
             )
             .show(ui, |ui| self.top_nav(ui));
 
+        // 顶部导航可能在本帧切换页面，因此在导航绘制完成后计算本次入场位移。
+        let page_progress =
+            (self.page_switched.elapsed().as_secs_f32() / MOTION_SLOW.as_secs_f32()).min(1.0);
+        let page_shift = if page_progress < 1.0 {
+            ctx.request_repaint_after(MOTION_FRAME);
+            (1.0 - ease_enter(page_progress)) * self.page_direction * PAGE_ENTER_SHIFT
+        } else {
+            0.0
+        };
+
         egui::CentralPanel::default()
             .frame(
                 Frame::new()
@@ -2596,28 +2995,33 @@ impl eframe::App for OrangeHotspotApp {
                     .inner_margin(Margin::symmetric(24, 16)),
             )
             .show(ui, |ui| {
-                self.page_header(ui);
-                let scroll_to_top = self.scroll_top_frames > 0;
-                let mut scroll = ScrollArea::vertical()
-                    .id_salt(self.page.title())
-                    .auto_shrink([false, false]);
-                if scroll_to_top {
-                    scroll = scroll.vertical_scroll_offset(0.0);
-                }
-                scroll.show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    match self.page {
-                        Page::Home => self.overview_page(ui),
-                        Page::Devices => self.devices_page(ui),
-                        Page::Share => self.share_page(ui),
-                        Page::Settings => self.settings_page(ui),
-                        Page::About => self.about_page(ui),
+                // 与 Argus 的页面入场一致：不淡变，只沿导航方向滑入 32 像素。
+                let transform =
+                    egui::emath::TSTransform::from_translation(Vec2::new(page_shift, 0.0));
+                ui.with_visual_transform(transform, |ui| {
+                    self.page_header(ui);
+                    let scroll_to_top = self.scroll_top_frames > 0;
+                    let mut scroll = ScrollArea::vertical()
+                        .id_salt(self.page.title())
+                        .auto_shrink([false, false]);
+                    if scroll_to_top {
+                        scroll = scroll.vertical_scroll_offset(0.0);
                     }
-                    ui.add_space(24.0);
+                    scroll.show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        match self.page {
+                            Page::Home => self.overview_page(ui),
+                            Page::Devices => self.devices_page(ui),
+                            Page::Share => self.share_page(ui),
+                            Page::Settings => self.settings_page(ui),
+                            Page::About => self.about_page(ui),
+                        }
+                        ui.add_space(24.0);
+                    });
+                    if scroll_to_top {
+                        self.scroll_top_frames = self.scroll_top_frames.saturating_sub(1);
+                    }
                 });
-                if scroll_to_top {
-                    self.scroll_top_frames = self.scroll_top_frames.saturating_sub(1);
-                }
             });
         self.show_toast(&ctx);
         self.show_about_dialogs(&ctx);
@@ -2801,12 +3205,17 @@ fn about_action_row(
                     },
                 );
                 ui.add_space((ui.available_width() - 118.0).max(0.0));
-                let button = egui::Button::new(RichText::new(button_label).size(11.5).color(INK))
-                    .fill(SURFACE_ALT)
-                    .stroke(Stroke::new(1.0, LINE))
-                    .corner_radius(7)
-                    .min_size(Vec2::new(118.0, 34.0));
-                if ui.add(button).clicked() {
+                if action_button(
+                    ui,
+                    ("about-action", button_label),
+                    button_label,
+                    ActionButtonSpec::new(ActionButtonKind::Secondary)
+                        .min_size(Vec2::new(118.0, 34.0))
+                        .font_size(11.5),
+                    true,
+                )
+                .clicked()
+                {
                     clicked = true;
                 }
             });
@@ -2848,15 +3257,18 @@ fn about_modal_header(ui: &mut egui::Ui, code: &str, title: &str, detail: &str) 
                     },
                 );
                 ui.add_space((ui.available_width() - 32.0).max(0.0));
-                if ui
-                    .add(
-                        egui::Button::new(RichText::new("×").size(20.0).color(MUTED))
-                            .fill(Color32::TRANSPARENT)
-                            .frame(false)
-                            .min_size(Vec2::splat(32.0)),
-                    )
-                    .on_hover_text("关闭")
-                    .clicked()
+                if action_button(
+                    ui,
+                    ("modal-close-icon", title),
+                    "×",
+                    ActionButtonSpec::new(ActionButtonKind::GhostDanger)
+                        .min_size(Vec2::splat(32.0))
+                        .font_size(20.0)
+                        .corner_radius(6.0),
+                    true,
+                )
+                .on_hover_text("关闭")
+                .clicked()
                 {
                     close = true;
                 }
@@ -2871,20 +3283,14 @@ fn about_modal_footer(ui: &mut egui::Ui, note: &str) -> bool {
     ui.horizontal(|ui| {
         ui.label(RichText::new(note).size(10.5).color(MUTED));
         ui.add_space((ui.available_width() - 82.0).max(0.0));
-        if ui
-            .add(
-                egui::Button::new(
-                    RichText::new("关闭")
-                        .size(12.0)
-                        .strong()
-                        .color(Color32::WHITE),
-                )
-                .fill(ORANGE)
-                .stroke(Stroke::new(1.0, ORANGE))
-                .corner_radius(7)
-                .min_size(Vec2::new(82.0, 32.0)),
-            )
-            .clicked()
+        if action_button(
+            ui,
+            ("modal-footer-close", note),
+            "关闭",
+            ActionButtonSpec::new(ActionButtonKind::Primary).min_size(Vec2::new(82.0, 32.0)),
+            true,
+        )
+        .clicked()
         {
             close = true;
         }
@@ -2918,15 +3324,74 @@ fn section_card(ui: &mut egui::Ui, title: &str, contents: impl FnOnce(&mut egui:
 
 fn metric_tile(
     ui: &mut egui::Ui,
+    id_salt: &'static str,
     label: &str,
     value: &str,
     detail: &str,
     accent: impl Into<Color32>,
-) {
+    hover_accent: Option<Color32>,
+) -> bool {
     let accent = accent.into();
+    let surface: Color32 = WHITE.into();
+    let line: Color32 = LINE.into();
+    // 卡片内部最小高度为 92，加上下各 15 内边距后固定为 122，供交互区域精确命中。
+    const TILE_HEIGHT: f32 = 122.0;
+    let response = hover_accent.map(|hover_accent| {
+        let rect = Rect::from_min_size(
+            ui.cursor().min,
+            Vec2::new(ui.available_width(), TILE_HEIGHT),
+        );
+        let response = ui.interact(
+            rect,
+            Id::unique(("overview_metric_tile", id_salt)),
+            Sense::click(),
+        );
+        (
+            response.on_hover_cursor(egui::CursorIcon::PointingHand),
+            hover_accent,
+        )
+    });
+    let (hover, press) = if let Some((response, _)) = response.as_ref() {
+        (
+            animate_scalar(
+                ui.ctx(),
+                Id::unique(("overview-metric-hover", id_salt)),
+                if response.hovered() { 1.0 } else { 0.0 },
+                MOTION_FAST,
+                ease_out,
+            ),
+            animate_scalar(
+                ui.ctx(),
+                Id::unique(("overview-metric-press", id_salt)),
+                if response.is_pointer_button_down_on() {
+                    1.0
+                } else {
+                    0.0
+                },
+                MOTION_PRESS,
+                ease_out,
+            ),
+        )
+    } else {
+        (0.0, 0.0)
+    };
+    let (fill, stroke_color) = match response.as_ref().map(|(_, accent)| *accent) {
+        Some(hover_accent) => {
+            let dark = ACTIVE_DARK.load(Ordering::Relaxed);
+            let fill_weight = if dark { 0.18 } else { 0.12 };
+            let stroke_weight = if dark { 0.60 } else { 0.55 };
+            (
+                blend_color(surface, hover_accent, fill_weight * hover + 0.05 * press),
+                blend_color(line, hover_accent, stroke_weight * hover + 0.15 * press),
+            )
+        }
+        None => (surface, line),
+    };
+    let glow = (0.55 + 0.45 * hover + 0.15 * press).min(1.0);
+    let dot_radius = 3.5 + 0.5 * hover + 0.2 * press;
     Frame::new()
-        .fill(WHITE.into())
-        .stroke(Stroke::new(1.0, LINE))
+        .fill(fill)
+        .stroke(Stroke::new(1.0, stroke_color))
         .corner_radius(10)
         .inner_margin(Margin::same(15))
         .shadow(card_shadow())
@@ -2934,8 +3399,11 @@ fn metric_tile(
             ui.set_width(ui.available_width());
             ui.set_min_height(92.0);
             ui.horizontal(|ui| {
-                ui.painter()
-                    .circle_filled(ui.cursor().min + Vec2::new(3.5, 9.0), 3.5, accent);
+                ui.painter().circle_filled(
+                    ui.cursor().min + Vec2::new(3.5, 9.0),
+                    dot_radius,
+                    accent,
+                );
                 ui.add_space(11.0);
                 ui.label(RichText::new(label).size(11.0).color(MUTED));
             });
@@ -2947,8 +3415,25 @@ fn metric_tile(
             let (rect, _) =
                 ui.allocate_exact_size(Vec2::new(ui.available_width(), 2.0), Sense::hover());
             ui.painter()
-                .rect_filled(rect, 1.0, accent.gamma_multiply(0.55));
+                .rect_filled(rect, 1.0, accent.gamma_multiply(glow));
         });
+    response.is_some_and(|(response, _)| response.clicked())
+}
+
+/// 按权重把强调色混入基色，为概览卡片生成主题适配的不透明悬停色。
+fn blend_color(base: Color32, accent: Color32, accent_weight: f32) -> Color32 {
+    /// 混合单个 RGB 通道并限制在有效范围内。
+    fn mix_channel(base: u8, accent: u8, accent_weight: f32) -> u8 {
+        (base as f32 + (accent as f32 - base as f32) * accent_weight)
+            .round()
+            .clamp(0.0, 255.0) as u8
+    }
+
+    Color32::from_rgb(
+        mix_channel(base.r(), accent.r(), accent_weight),
+        mix_channel(base.g(), accent.g(), accent_weight),
+        mix_channel(base.b(), accent.b(), accent_weight),
+    )
 }
 
 fn caption(ui: &mut egui::Ui, text: &str) {
@@ -2956,17 +3441,241 @@ fn caption(ui: &mut egui::Ui, text: &str) {
     ui.add_space(2.0);
 }
 
-fn compact_button(ui: &mut egui::Ui, label: &str, primary: bool) -> bool {
-    ui.add(
-        egui::Button::new(RichText::new(label).size(11.5).color(if primary {
-            Color32::WHITE
+#[derive(Clone, Copy)]
+enum ActionButtonKind {
+    Primary,
+    Secondary,
+    Soft,
+    Danger,
+    DangerSoft,
+    SuccessSoft,
+    GhostAccent,
+    GhostDanger,
+    Choice(bool),
+}
+
+#[derive(Clone, Copy)]
+struct ActionButtonSpec {
+    kind: ActionButtonKind,
+    min_size: Vec2,
+    font_size: f32,
+    corner_radius: f32,
+}
+
+impl ActionButtonSpec {
+    fn new(kind: ActionButtonKind) -> Self {
+        Self {
+            kind,
+            min_size: Vec2::new(0.0, 32.0),
+            font_size: 12.0,
+            corner_radius: 7.0,
+        }
+    }
+
+    fn min_size(mut self, min_size: Vec2) -> Self {
+        self.min_size = min_size;
+        self
+    }
+
+    fn font_size(mut self, font_size: f32) -> Self {
+        self.font_size = font_size;
+        self
+    }
+
+    fn corner_radius(mut self, corner_radius: f32) -> Self {
+        self.corner_radius = corner_radius;
+        self
+    }
+}
+
+/// 绘制带 167ms 悬停渐变和 100ms 按压反馈的统一按钮，保证禁用状态不响应。
+fn action_button(
+    ui: &mut egui::Ui,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
+    label: &str,
+    spec: ActionButtonSpec,
+    enabled: bool,
+) -> egui::Response {
+    let hover_id = Id::unique(("action-button-hover", &id_salt));
+    let press_id = Id::unique(("action-button-press", &id_salt));
+    ui.add_enabled_ui(enabled, |ui| {
+        if !enabled {
+            ui.multiply_opacity(0.52);
+        }
+        let font = FontId::new(spec.font_size, FontFamily::Proportional);
+        let measured = ui
+            .painter()
+            .layout_no_wrap(label.to_owned(), font.clone(), INK.into());
+        let desired = Vec2::new(
+            (measured.size().x + 28.0).max(spec.min_size.x),
+            (measured.size().y + 12.0).max(spec.min_size.y),
+        );
+        let (rect, response) = ui.allocate_exact_size(desired, Sense::click());
+        let hovered = enabled && response.hovered();
+        let pressed = enabled && response.is_pointer_button_down_on();
+        let hover = animate_scalar(
+            ui.ctx(),
+            hover_id,
+            if hovered { 1.0 } else { 0.0 },
+            MOTION_FAST,
+            ease_out,
+        );
+        let press = animate_scalar(
+            ui.ctx(),
+            press_id,
+            if pressed { 1.0 } else { 0.0 },
+            MOTION_PRESS,
+            ease_out,
+        );
+        let (fill, stroke, text_color) = action_button_colors(spec.kind, hover, press);
+        ui.painter().rect(
+            rect,
+            spec.corner_radius,
+            fill,
+            Stroke::new(1.0, stroke),
+            StrokeKind::Inside,
+        );
+        if response.has_focus() && enabled {
+            ui.painter().rect_stroke(
+                rect.expand(1.0),
+                spec.corner_radius + 1.0,
+                Stroke::new(1.0, ORANGE),
+                StrokeKind::Outside,
+            );
+        }
+        let galley = ui
+            .painter()
+            .layout_no_wrap(label.to_owned(), font, text_color);
+        ui.painter()
+            .galley(rect.center() - galley.size() * 0.5, galley, text_color);
+        if hovered {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
+        response
+    })
+    .inner
+}
+
+/// 根据按钮语义和动画进度生成填充、边框与文字颜色，保证深浅主题下都有明确反馈。
+fn action_button_colors(
+    kind: ActionButtonKind,
+    hover: f32,
+    press: f32,
+) -> (Color32, Color32, Color32) {
+    let hover = hover.clamp(0.0, 1.0);
+    let press = press.clamp(0.0, 1.0);
+    let orange: Color32 = ORANGE.into();
+    let orange_dark: Color32 = ORANGE_DARK.into();
+    let orange_soft: Color32 = ORANGE_SOFT.into();
+    let red: Color32 = RED.into();
+    let red_soft: Color32 = RED_SOFT.into();
+    let green: Color32 = GREEN.into();
+    let green_soft: Color32 = GREEN_SOFT.into();
+    let surface_alt: Color32 = SURFACE_ALT.into();
+    let line: Color32 = LINE.into();
+    let ink: Color32 = INK.into();
+    let muted: Color32 = MUTED.into();
+    match kind {
+        ActionButtonKind::Primary => {
+            let pressed = blend_color(orange, Color32::from_rgb(15, 23, 34), 0.14 * press);
+            (
+                blend_color(pressed, Color32::WHITE, 0.12 * hover),
+                blend_color(orange, Color32::WHITE, 0.30 * hover),
+                Color32::WHITE,
+            )
+        }
+        ActionButtonKind::Secondary => (
+            blend_color(surface_alt, orange, 0.12 * hover + 0.10 * press),
+            blend_color(line, orange, 0.60 * hover + 0.30 * press),
+            ink,
+        ),
+        ActionButtonKind::Soft => (
+            blend_color(orange_soft, orange, 0.08 * hover + 0.10 * press),
+            blend_color(INFO_BORDER.into(), orange, 0.55 * hover + 0.35 * press),
+            orange_dark,
+        ),
+        ActionButtonKind::Danger => {
+            let base = red.gamma_multiply(0.75);
+            let hovered = blend_color(base, Color32::from_rgb(72, 12, 18), 0.10 * hover);
+            (
+                blend_color(hovered, Color32::from_rgb(15, 23, 34), 0.15 * press),
+                blend_color(base, Color32::WHITE, 0.34 * hover),
+                Color32::WHITE,
+            )
+        }
+        ActionButtonKind::DangerSoft => (
+            blend_color(red_soft, red, 0.12 * hover + 0.10 * press),
+            blend_color(ERROR_BORDER.into(), red, 0.65 * hover + 0.25 * press),
+            red,
+        ),
+        ActionButtonKind::SuccessSoft => (
+            blend_color(green_soft, green, 0.10 * hover + 0.10 * press),
+            blend_color(green_soft, green, 0.42 + 0.40 * hover + 0.18 * press),
+            green,
+        ),
+        ActionButtonKind::GhostAccent => {
+            let overlay = blend_color(orange_soft, orange, 0.16 * press);
+            (
+                with_color_opacity(overlay, hover.max(press)),
+                with_color_opacity(orange, 0.28 * hover),
+                orange_dark,
+            )
+        }
+        ActionButtonKind::GhostDanger => {
+            let overlay = blend_color(red_soft, red, 0.14 * press);
+            (
+                with_color_opacity(overlay, hover.max(press)),
+                with_color_opacity(red, 0.26 * hover),
+                blend_color(muted, red, hover),
+            )
+        }
+        ActionButtonKind::Choice(selected) => {
+            if selected {
+                (
+                    blend_color(orange_soft, orange, 0.06 * hover + 0.08 * press),
+                    blend_color(
+                        blend_color(orange, Color32::WHITE, 0.28 * hover),
+                        Color32::from_rgb(15, 23, 34),
+                        0.12 * press,
+                    ),
+                    orange_dark,
+                )
+            } else {
+                (
+                    blend_color(surface_alt, orange, 0.10 * hover + 0.10 * press),
+                    blend_color(line, orange, 0.55 * hover + 0.30 * press),
+                    blend_color(ink, orange_dark, 0.35 * hover),
+                )
+            }
+        }
+    }
+}
+
+/// 保留颜色 RGB，仅按比例调整 Alpha，用于透明图标按钮的悬停底色。
+fn with_color_opacity(color: Color32, opacity: f32) -> Color32 {
+    Color32::from_rgba_unmultiplied(
+        color.r(),
+        color.g(),
+        color.b(),
+        (color.a() as f32 * opacity.clamp(0.0, 1.0)).round() as u8,
+    )
+}
+
+fn compact_button(ui: &mut egui::Ui, id_salt: &'static str, label: &str, primary: bool) -> bool {
+    action_button(
+        ui,
+        id_salt,
+        label,
+        ActionButtonSpec::new(if primary {
+            ActionButtonKind::Primary
         } else {
-            INK.into()
-        }))
-        .fill(if primary { ORANGE } else { SECONDARY_BUTTON })
-        .stroke(Stroke::new(1.0, if primary { ORANGE } else { LINE }))
-        .corner_radius(6)
-        .min_size(Vec2::new(48.0, 28.0)),
+            ActionButtonKind::Secondary
+        })
+        .min_size(Vec2::new(48.0, 28.0))
+        .font_size(11.5)
+        .corner_radius(6.0),
+        true,
     )
     .clicked()
 }
@@ -3130,13 +3839,15 @@ fn empty_card(
                 ui.label(RichText::new(detail).size(12.0).color(MUTED));
                 if let Some((label, target)) = button {
                     ui.add_space(16.0);
-                    if ui
-                        .add(
-                            egui::Button::new(RichText::new(label).strong().color(Color32::WHITE))
-                                .fill(ORANGE)
-                                .corner_radius(7),
-                        )
-                        .clicked()
+                    if action_button(
+                        ui,
+                        "empty-card-action",
+                        label,
+                        ActionButtonSpec::new(ActionButtonKind::Primary)
+                            .min_size(Vec2::new(108.0, 34.0)),
+                        true,
+                    )
+                    .clicked()
                     {
                         *page = target;
                     }
@@ -3326,5 +4037,164 @@ mod tests {
             wifi_qr_payload(r#"Office;5G"#, r#"p:a,s\s"#),
             r#"WIFI:T:WPA;S:Office\;5G;P:p\:a\,s\\s;H:false;;"#
         );
+    }
+
+    #[test]
+    fn invalid_limit_input_is_not_converted_to_cancel_action() {
+        assert_eq!(limit_kbps_for_apply(false, 1.0), None);
+        assert_eq!(limit_kbps_for_apply(false, 7.9), None);
+        assert_eq!(limit_kbps_for_apply(false, 8.0), Some(64));
+        assert_eq!(limit_kbps_for_apply(true, 1.0), Some(0));
+    }
+
+    #[test]
+    fn argus_motion_curves_keep_endpoints_and_direction() {
+        for ease in [ease_out, ease_enter, ease_in] {
+            assert!((ease(0.0) - 0.0).abs() < 0.0001);
+            assert!((ease(1.0) - 1.0).abs() < 0.0001);
+        }
+        assert!(ease_out(0.5) > 0.5);
+        assert!(ease_enter(0.5) > 0.5);
+        assert!(ease_in(0.5) < 0.5);
+    }
+
+    #[test]
+    fn action_button_variants_have_visible_hover_and_press_feedback() {
+        let kinds = [
+            ActionButtonKind::Primary,
+            ActionButtonKind::Secondary,
+            ActionButtonKind::Soft,
+            ActionButtonKind::Danger,
+            ActionButtonKind::DangerSoft,
+            ActionButtonKind::SuccessSoft,
+            ActionButtonKind::GhostAccent,
+            ActionButtonKind::GhostDanger,
+            ActionButtonKind::Choice(false),
+            ActionButtonKind::Choice(true),
+        ];
+        for kind in kinds {
+            let rest = action_button_colors(kind, 0.0, 0.0);
+            let hovered = action_button_colors(kind, 1.0, 0.0);
+            let pressed = action_button_colors(kind, 1.0, 1.0);
+            assert_ne!(rest.0, hovered.0, "hover fill did not change");
+            assert_ne!(hovered.0, pressed.0, "press fill did not change");
+            assert_ne!(rest.1, hovered.1, "hover border did not change");
+        }
+    }
+
+    #[test]
+    fn danger_button_stays_red_with_readable_white_text() {
+        let (fill, _, text) = action_button_colors(ActionButtonKind::Danger, 0.0, 0.0);
+        assert!(fill.r() > fill.g().saturating_add(60));
+        assert!(fill.r() > fill.b().saturating_add(60));
+        assert_eq!(text, Color32::WHITE);
+        let (hover, _, _) = action_button_colors(ActionButtonKind::Danger, 1.0, 0.0);
+        assert!(hover.r() > hover.g().saturating_add(60));
+    }
+
+    fn run_action_button_frame(
+        ctx: &egui::Context,
+        events: Vec<egui::Event>,
+        enabled: bool,
+    ) -> (bool, bool, bool, Rect) {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(
+                egui::Pos2::ZERO,
+                Vec2::new(400.0, 180.0),
+            )),
+            focused: true,
+            events,
+            ..Default::default()
+        };
+        let mut state = (false, false, false, Rect::NOTHING);
+        let output = ctx.run_ui(input, |root_ui| {
+            egui::CentralPanel::default().show(root_ui, |ui| {
+                let response = action_button(
+                    ui,
+                    "test-action-button",
+                    "测试按钮",
+                    ActionButtonSpec::new(ActionButtonKind::Primary),
+                    enabled,
+                );
+                state = (
+                    response.hovered(),
+                    response.clicked(),
+                    response.is_pointer_button_down_on(),
+                    response.rect,
+                );
+            });
+        });
+        output.drop_without_applying_deltas();
+        state
+    }
+
+    #[test]
+    fn action_button_handles_hover_press_and_click() {
+        let ctx = egui::Context::default();
+        let (_, _, _, rect) = run_action_button_frame(&ctx, Vec::new(), true);
+        let center = rect.center();
+        let modifiers = egui::Modifiers::default();
+
+        let (hovered, clicked, pressed, _) =
+            run_action_button_frame(&ctx, vec![egui::Event::PointerMoved(center)], true);
+        assert!(hovered);
+        assert!(!clicked);
+        assert!(!pressed);
+
+        let (_, _, pressed, _) = run_action_button_frame(
+            &ctx,
+            vec![egui::Event::PointerButton {
+                pos: center,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers,
+            }],
+            true,
+        );
+        assert!(pressed);
+
+        let (_, clicked, _, _) = run_action_button_frame(
+            &ctx,
+            vec![egui::Event::PointerButton {
+                pos: center,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers,
+            }],
+            true,
+        );
+        assert!(clicked);
+    }
+
+    #[test]
+    fn disabled_action_button_never_reports_hover_press_or_click() {
+        let ctx = egui::Context::default();
+        let (_, _, _, rect) = run_action_button_frame(&ctx, Vec::new(), false);
+        let center = rect.center();
+        let modifiers = egui::Modifiers::default();
+        let (hovered, _, pressed, _) =
+            run_action_button_frame(&ctx, vec![egui::Event::PointerMoved(center)], false);
+        assert!(!hovered);
+        assert!(!pressed);
+
+        let (_, clicked, _, _) = run_action_button_frame(
+            &ctx,
+            vec![
+                egui::Event::PointerButton {
+                    pos: center,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers,
+                },
+                egui::Event::PointerButton {
+                    pos: center,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers,
+                },
+            ],
+            false,
+        );
+        assert!(!clicked);
     }
 }

@@ -82,6 +82,9 @@ impl AppTray {
     }
 }
 
+/// 图标主体相对画布放大 7%，与常见桌面应用图标保持接近的视觉占比。
+const ICON_CONTENT_SCALE: f32 = 1.07;
+
 /// 生成与顶部品牌位、系统托盘一致的圆形橙底 WiFi RGBA 图标。
 pub fn branded_icon_rgba(size: u32) -> Vec<u8> {
     let mut rgba = Vec::with_capacity((size * size * 4) as usize);
@@ -94,10 +97,16 @@ pub fn branded_icon_rgba(size: u32) -> Vec<u8> {
             let mut alpha = 0.0f32;
             for sample_y in 0..samples {
                 for sample_x in 0..samples {
-                    let u =
-                        (pixel_x as f32 + (sample_x as f32 + 0.5) / samples as f32) / size as f32;
-                    let v =
-                        (pixel_y as f32 + (sample_y as f32 + 0.5) / samples as f32) / size as f32;
+                    let u = ((pixel_x as f32 + (sample_x as f32 + 0.5) / samples as f32)
+                        / size as f32
+                        - 0.5)
+                        / ICON_CONTENT_SCALE
+                        + 0.5;
+                    let v = ((pixel_y as f32 + (sample_y as f32 + 0.5) / samples as f32)
+                        / size as f32
+                        - 0.5)
+                        / ICON_CONTENT_SCALE
+                        + 0.5;
                     if let Some((r, g, b)) = sample_orange_orbit_icon(u, v) {
                         red += r;
                         green += g;
@@ -290,5 +299,22 @@ mod tests {
         assert_eq!(&bytes[0..4], &[0, 0, 0, 0]);
         let center = ((15 * 32 + 15) * 4) as usize;
         assert!(bytes[center + 3] > 0);
+    }
+
+    #[test]
+    fn generated_icon_fills_nearly_the_whole_canvas() {
+        let size = 128usize;
+        let bytes = branded_icon_rgba(size as u32);
+        let mut min_x = size;
+        let mut max_x = 0usize;
+        for y in 0..size {
+            for x in 0..size {
+                if bytes[(y * size + x) * 4 + 3] > 0 {
+                    min_x = min_x.min(x);
+                    max_x = max_x.max(x);
+                }
+            }
+        }
+        assert!(max_x - min_x + 1 >= 124);
     }
 }

@@ -66,6 +66,9 @@ Filename: "{app}\{#MyAppExeName}"; Description: "启动 {#MyAppName}"; Flags: no
 const
   AppRegistryKey = 'Software\kevinw-m\HotOrange';
   UninstallRegistryKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{D9AE9EF0-B373-4B4D-9615-B760A7F99534}_is1';
+  // 必须与 src/platform.rs 中的单实例互斥量保持一致，托盘驻留时也会持有。
+  AppInstanceMutex = 'Local\HotOrange.SingleInstance.D9AE9EF0-B373-4B4D-9615-B760A7F99534';
+  DebugInstanceMutex = 'Local\HotOrange.SingleInstance.Debug.D9AE9EF0-B373-4B4D-9615-B760A7F99534';
 
 var
   PreviousInstallDir: String;
@@ -188,3 +191,36 @@ begin
     Log('已沿用上次安装目录并跳过目录选择页：' + PreviousInstallDir);
 end;
 
+/// 检查发布版或调试版热橙是否仍在运行；互斥量在窗口隐藏到托盘时同样存在。
+function IsHotOrangeRunning: Boolean;
+begin
+  Result := CheckForMutexes(AppInstanceMutex + ',' + DebugInstanceMutex);
+end;
+
+/// 卸载开始前要求用户完全退出热橙，关闭应用后可点击“重试”继续。
+function InitializeUninstall: Boolean;
+begin
+  Result := True;
+  if UninstallSilent and IsHotOrangeRunning then
+  begin
+    Log('静默卸载检测到热橙仍在运行，已中止卸载。');
+    Result := False;
+    Exit;
+  end;
+  while IsHotOrangeRunning do
+  begin
+    Log('卸载前检测到热橙仍在运行，等待用户关闭应用。');
+    if MsgBox(
+      '热橙正在运行，无法卸载。' + #13#10#13#10 +
+      '请先完全退出热橙（包括系统托盘中的图标），然后点击“重试”继续卸载，或点击“取消”退出。',
+      mbInformation,
+      MB_RETRYCANCEL or MB_DEFBUTTON1 or MB_SETFOREGROUND
+    ) <> IDRETRY then
+    begin
+      Log('用户取消卸载：热橙仍在运行。');
+      Result := False;
+      Exit;
+    end;
+  end;
+  Log('卸载前应用运行检查通过。');
+end;

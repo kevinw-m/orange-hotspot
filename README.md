@@ -64,7 +64,6 @@ cargo test
 安装包使用 Inno Setup 6 构建。准备 Rust 工具链并安装 [Inno Setup 6](https://jrsoftware.org/isdl.php) 后，在项目根目录执行：
 
 ```powershell
-cd E:\WIFI
 .\installer\build-installer.ps1 -Rebuild
 ```
 
